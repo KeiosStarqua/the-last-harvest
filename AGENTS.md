@@ -23,8 +23,12 @@ The Last Harvest — Bevy 0.20 + Rust, first-person pixel horror.
 - **Verify visually.** After touching a generator run
   `cargo run -p asset_lab -- 42 32` and look at `target/asset_lab/sheet-42.png` (and
   `seams-42.png` for tiling). Compiling is not evidence.
-- **Verify behaviour.** `cargo test --workspace` must pass; keep determinism and
-  corruption tests green.
+- **Build on CI, not the laptop.** Commit, push to `main` and let CI do fmt, clippy, the
+  workspace tests and the wasm release build (`gh run watch`, `gh run view --log`). Do not
+  run the wasm/release build or `npm run build` locally. `cargo check` and a single
+  `cargo test -p <crate>` while editing are fine; the full suite is CI's job.
+- **Verify behaviour on CI.** `cargo test --workspace` must pass there; keep determinism
+  and corruption tests green.
 
 ## Bevy 0.20 gotchas already hit here
 
