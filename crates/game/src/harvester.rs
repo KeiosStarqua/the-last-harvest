@@ -127,11 +127,16 @@ fn active(game: &Game) -> bool {
 pub fn stalk(
     time: Res<Time>,
     game: Res<Game>,
+    passing: Res<crate::memory::Passing>,
     colliders: Res<Colliders>,
     player: Query<&Transform, With<Player>>,
     mut q: Query<(&mut Transform, &mut Stalker), Without<Player>>,
     mut caught: MessageWriter<Caught>,
 ) {
+    // A fade is not a chase: never catch the player while they cannot move.
+    if passing.busy() {
+        return;
+    }
     let Ok(player) = player.single() else {
         return;
     };

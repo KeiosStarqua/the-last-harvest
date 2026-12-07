@@ -56,7 +56,8 @@ xoay vòng bằng tay.
 | Forgotten | 6 | gần như đen | chỉ còn vết nứt | 12% |
 
 Mỗi lần sang chương, bãi cỏ quanh cửa kho bị giẫm rộng thêm (`FarmMemory::dips` = số
-chương đã qua) và bóng người trong kho đứng gần hơn.
+chương đã qua). Từ chương 3, Harvester bắt đầu rình ngoài sân; chương 6 nó đứng sẵn trong
+hầm.
 
 ## Vật phẩm, HUD
 

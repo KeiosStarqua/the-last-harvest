@@ -18,7 +18,7 @@ mặt vẫn "đúng là nông trại đó", chỉ là nhớ sai.
 | corruption | Trạng thái | Biểu hiện | Chương |
 |---|---|---|---|
 | 0.05 | Happy | bình thường, ấm, đồ đạc đúng chỗ | 2 |
-| 0.35 | Distorted | texture lệch, cháy sáng, đồ đạc xê dịch | 1, 3 |
+| 0.35 | Distorted | texture lệch, cháy sáng, ảnh nghiêng | 1, 3 |
 | 0.72 | Corrupted | tối, xanh lạnh, ảnh mất mặt, cây chết | 4, 5, 7 |
 | 0.95 | Forgotten | gần như đen, chỉ còn thứ không thể quên | 6 |
 

@@ -185,9 +185,10 @@ chạm bàn thờ, kết thúc. Test không bao giờ ghi đè save thật (`#[c
 - **Tiếng gõ**: `house::knocks` bật một `PointLight` riêng treo trên cửa kho — ba nháy, nghỉ
   1.1 s, ba nháy — và phát cue `knock` ở mỗi nhóm. Chỉ chương 1, chỉ sau khi đọc mặt sau
   ảnh. Sáu nhịp xong thì đặt cờ `Knocks`, mở bước cuối của chương 1.
-- **Nhà đổi theo ký ức**: `apply_house` đổi độ nghiêng/độ hiện của ảnh và dịch đồ đạc (mỗi
-  ký ức một vector lệch). Cửa không còn tự đóng/mở theo ký ức — chúng là việc của người
-  chơi và của cổng chương.
+- **Nhà đổi theo ký ức**: `apply_house` đổi độ nghiêng/độ hiện của ảnh. Đồ đạc đứng yên:
+  collider và marker tương tác được dựng từ đúng vị trí đó, nên dịch mesh sẽ làm chúng lệch
+  nhau. Cửa không còn tự đóng/mở theo ký ức — chúng là việc của người chơi và của cổng
+  chương.
 
 ## Harvester
 
