@@ -17,12 +17,15 @@ pub struct TouchAxes {
     pub look: Vec2,
     /// A finger is down, so emulated mouse motion must be ignored.
     pub active: bool,
+    /// A touch on the look half that ended without dragging: interact.
+    pub tap: bool,
 }
 
 pub fn read_touches(touches: Res<Touches>, window: Query<&Window>, mut axes: ResMut<TouchAxes>) {
     axes.walk = Vec2::ZERO;
     axes.look = Vec2::ZERO;
     axes.active = touches.iter().next().is_some();
+    axes.tap = false;
     let Ok(window) = window.single() else {
         return;
     };
@@ -30,6 +33,12 @@ pub fn read_touches(touches: Res<Touches>, window: Query<&Window>, mut axes: Res
     // (winit divides the canvas size by the device pixel ratio but not touches),
     // so the split has to be measured in physical pixels.
     let split = window.physical_width() as f32 * 0.5;
+
+    for touch in touches.iter_just_released() {
+        if touch.start_position().x >= split && touch.distance().length() < 16.0 {
+            axes.tap = true;
+        }
+    }
 
     for touch in touches.iter() {
         if touch.start_position().x < split {

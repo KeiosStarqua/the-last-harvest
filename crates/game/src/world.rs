@@ -13,12 +13,43 @@ use harvest_engine::{PixelImage, TextureKind};
 
 use bevy::light::NotShadowCaster;
 
+use crate::memory::{FarmMemory, MemoryKind};
 use crate::rift::RiftMaterial;
 use crate::{EYE_HEIGHT, MemoryState, Player, RENDER, WINDOW};
 
 /// Marks the apparition so the horror director can move it.
 #[derive(Component)]
 pub struct Harvester;
+
+/// A tear in the wall the player can walk through.
+#[derive(Component)]
+pub struct Rift;
+
+/// One stalk of corn: `rank` decides which memories still hold it.
+#[derive(Component)]
+pub struct CornStalk {
+    pub rank: f32,
+}
+
+/// The Harvester as the farm remembers him: stands closer every crossing.
+#[derive(Component)]
+pub struct Watcher;
+
+/// The low-res frame, blown up to the window.
+#[derive(Component)]
+pub struct Upscale;
+
+/// The black sheet used while crossing between memories.
+#[derive(Component)]
+pub struct Fade;
+
+/// The centre dot that warms up when a rift is in reach.
+#[derive(Component)]
+pub struct Crosshair;
+
+/// The one directional light; every memory gives it a different colour.
+#[derive(Component)]
+pub struct Sun;
 
 /// Marks the bulb the horror director kills.
 #[derive(Component)]
@@ -48,7 +79,7 @@ pub fn fit_render_target(
     mut low: ResMut<LowRes>,
     mut images: ResMut<Assets<Image>>,
     mut cameras: Query<&mut RenderTarget, With<Camera3d>>,
-    mut sprites: Query<&mut Sprite>,
+    mut sprites: Query<&mut Sprite, With<Upscale>>,
 ) {
     let Ok(window) = window.single() else {
         return;
@@ -158,7 +189,7 @@ pub fn setup_scene(
     let harvester = sprite_material(TextureKind::Harvester, &state, &mut images, &mut materials);
 
     let rift = rift_materials.add(RiftMaterial {
-        params: Vec4::new(state.seed as f32, state.corruption, 1.0, 0.0),
+        params: Vec4::new(state.seed as f32, state.corruption(), 1.0, 0.0),
     });
 
     commands.insert_resource(WorldMaterials {
@@ -185,7 +216,6 @@ pub fn setup_scene(
         commands.insert_resource(crate::Shot {
             frame: 0,
             path,
-            target: target.clone(),
             taken: false,
             wait_for_scare: std::env::var("HARVEST_SHOT_PHASE").is_ok(),
         });
@@ -231,11 +261,27 @@ pub fn setup_scene(
             ..OrthographicProjection::default_2d()
         }),
     ));
-    commands.spawn(Sprite {
-        image: target,
-        custom_size: Some(Vec2::new(WINDOW.0, WINDOW.1)),
-        ..default()
-    });
+    commands.spawn((
+        Sprite {
+            image: target,
+            custom_size: Some(Vec2::new(WINDOW.0, WINDOW.1)),
+            ..default()
+        },
+        Upscale,
+    ));
+
+    // Black sheet for the crossing, drawn over the upscaled frame.
+    commands.spawn((
+        Sprite::from_color(Color::BLACK.with_alpha(0.0), Vec2::new(WINDOW.0, WINDOW.1)),
+        Transform::from_xyz(0.0, 0.0, 10.0),
+        Fade,
+    ));
+    // Centre dot: the only thing telling the player a rift can be touched.
+    commands.spawn((
+        Sprite::from_color(Color::srgba(0.55, 0.52, 0.46, 0.55), Vec2::splat(4.0)),
+        Transform::from_xyz(0.0, 0.0, 6.0),
+        Crosshair,
+    ));
 
     commands.spawn((
         DirectionalLight {
@@ -245,6 +291,7 @@ pub fn setup_scene(
             ..default()
         },
         Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.9, 0.6, 0.0)),
+        Sun,
     ));
 
     commands.spawn((
@@ -350,6 +397,7 @@ pub fn setup_scene(
         Mesh3d(cube.clone()),
         MeshMaterial3d(rift),
         Transform::from_xyz(-1.5, 1.4, -5.86).with_scale(Vec3::new(1.0, 2.2, 0.05)),
+        Rift,
     ));
 
     // Cornfield outside, in rows, skipping the barn and its clearing.
@@ -372,6 +420,7 @@ pub fn setup_scene(
                 Transform::from_xyz(x, 1.2, z)
                     .with_rotation(Quat::from_rotation_y(rng.f32() * std::f32::consts::TAU)),
                 NotShadowCaster,
+                CornStalk { rank: rng.f32() },
             ));
         }
     }
@@ -389,6 +438,81 @@ pub fn setup_scene(
         NotShadowCaster,
         Harvester,
     ));
+
+    // The farm's memory of him. Also parked under the world, lifted by
+    // `apply_memory` once the player has crossed the rift twice.
+    let watcher = sprite_material(TextureKind::Harvester, &state, &mut images, &mut materials);
+    commands.spawn((
+        Mesh3d(meshes.add(Rectangle::new(1.0, 2.0))),
+        MeshMaterial3d(watcher),
+        Transform::from_xyz(0.0, -50.0, 0.0),
+        NotShadowCaster,
+        Watcher,
+    ));
+}
+
+/// Everything that changes when the memory does: air, sun, what the field still
+/// holds, and how close he is allowed to stand.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_memory(
+    state: Res<MemoryState>,
+    farm: Res<FarmMemory>,
+    mut fog: Query<&mut DistanceFog, With<Camera3d>>,
+    mut sun: Query<&mut DirectionalLight, With<Sun>>,
+    mut corn: Query<(&mut Visibility, &CornStalk, &GlobalTransform), Without<Watcher>>,
+    mut watcher: Query<&mut Transform, (With<Watcher>, Without<CornStalk>)>,
+    mut clear: ResMut<ClearColor>,
+    mut ambient: ResMut<GlobalAmbientLight>,
+) {
+    if !state.is_changed() && !farm.is_changed() {
+        return;
+    }
+    let kind = state.kind;
+
+    let (fog_colour, start, end) = kind.fog();
+    for mut fog in &mut fog {
+        fog.color = fog_colour;
+        fog.falloff = FogFalloff::Linear { start, end };
+    }
+
+    let (colour, brightness) = kind.ambient();
+    ambient.color = colour;
+    ambient.brightness = brightness;
+
+    let (colour, strength) = kind.sun();
+    for mut light in &mut sun {
+        light.color = colour;
+        light.illuminance = strength;
+    }
+
+    clear.0 = match kind {
+        MemoryKind::Happy => Color::srgb(0.62, 0.66, 0.58),
+        MemoryKind::Distorted => Color::srgb(0.95, 0.95, 0.92),
+        MemoryKind::Corrupted => Color::srgb(0.02, 0.02, 0.03),
+        MemoryKind::Forgotten => Color::BLACK,
+    };
+
+    // Corn the memory does not hold any more, plus the ground he keeps walking.
+    let keep = kind.corn();
+    let clearing = farm.clearing();
+    for (mut visibility, stalk, transform) in &mut corn {
+        let at = transform.translation();
+        let door = Vec2::new(at.x, at.z - 6.0);
+        let trampled = door.length() < clearing;
+        *visibility = if stalk.rank <= keep && !trampled {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+
+    for mut transform in &mut watcher {
+        transform.translation = if farm.dips >= 2 {
+            Vec3::new(0.4, 1.1, (-5.0 + farm.dips as f32 * 1.5).min(3.0))
+        } else {
+            Vec3::new(0.0, -50.0, 0.0)
+        };
+    }
 }
 
 /// Same seed, same barn, remembered wrong: only the surfaces change.
@@ -409,6 +533,6 @@ pub fn rebuild(
         }
     }
     if let Some(mut rift) = rift_materials.get_mut(&world.rift) {
-        rift.params = Vec4::new(state.seed as f32, state.corruption, 1.0, 0.0);
+        rift.params = Vec4::new(state.seed as f32, state.corruption(), 1.0, 0.0);
     }
 }

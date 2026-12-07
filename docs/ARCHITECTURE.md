@@ -53,12 +53,31 @@ order 1 vẽ ảnh đó bằng `Sprite` phóng to, sampler nearest, `Projection`
 - Đèn rim lạnh chỉ bật trong lúc bóng người xuất hiện, để silhouette đen đứng trước tường
   sáng.
 
+## Hệ ký ức
+
+`memory.rs`. Một `u64` seed dùng cho cả bốn thực tại — thứ đổi không phải nông trại mà là
+bao nhiêu phần của nó còn được nhớ.
+
+- `MemoryKind::{Happy, Distorted, Corrupted, Forgotten}` là một vòng tròn: `next()` xuống
+  một tầng, hết Forgotten quay về Happy. Mỗi kind trả về `corruption/age/daylight` cho
+  `GenerationContext`, cộng thêm sương, ambient, nắng và tỉ lệ ngô còn lại.
+- `MemoryState { seed, kind }` — `context()` suy ra mọi tham số từ `kind`, nên `world::rebuild`
+  không phải biết gì về ký ức; nó chỉ thấy texture đổi.
+- `FarmMemory { dips }` sống ngoài mọi lần chuyển: `clearing()` nới bán kính cỏ bị giẫm
+  quanh cửa kho, và từ `dips >= 2` bóng người (`Watcher`) đứng sẵn trong kho, mỗi lần một
+  gần hơn. Đây là "nông trại nhớ bạn" ở dạng nhỏ nhất nhưng đúng bản chất.
+- Bước qua: `Passing { fade, walking }`. `memory::tick` làm mờ sang đen (0.45s), đổi
+  `state.kind` + `dips`, rồi mở lại (0.7s). Không có teleport, người chơi đứng yên tại chỗ.
+- `memory::sense` là nơi duy nhất quyết định "có rift trong tầm": khoảng cách < 2.8m và
+  `dot(forward, to) > 0.75`. Crosshair đổi màu theo đó — đó là toàn bộ UI.
+- Tương tác: `E` trên bàn phím, chạm-không-kéo ở nửa phải trên điện thoại (`TouchAxes::tap`).
+
 ## Horror director
 
 `horror.rs` là state machine nhỏ: `Waiting → Darkness (2.5s) → Apparition (4s) → Settled`.
 Khi vào Apparition, bóng người được đặt ở `player + forward * 4m` (clamp trong tường), đèn
-chính giảm còn 0.3, rim light bật. Kết thúc: corruption nhảy lên 0.55 vĩnh viễn — ký ức
-đã hỏng vì bạn đã thấy nó.
+chính giảm còn 0.3, rim light bật. Nó không đổi trạng thái ký ức nữa — tầng ký ức chỉ do
+vết nứt quyết định.
 
 ## Đã có
 
@@ -70,14 +89,17 @@ chính giảm còn 0.3, rim light bật. Kết thúc: corruption nhảy lên 0.5
 | Alpha trong sprite + corruption giữ alpha | xong, có test |
 | Asset lab PNG (sheet + sprite) | xong |
 | FPS controller, fog, đèn nhấp nháy | xong |
-| Nhà kho từ mesh code, cánh đồng ngô, 2 trạng thái ký ức | xong |
+| Nhà kho từ mesh code, cánh đồng ngô | xong |
 | Rift bằng WESL | xong |
 | Một sự kiện kinh dị có trigger | xong |
+| Bốn trạng thái ký ức + vòng chuyển có fade | xong, có test |
+| Nông trại nhớ hành vi (cỏ giẫm, bóng người tiến gần) | xong |
 
 ## Chưa có
 
 - Âm thanh (Bevy audio cần `libasound`; hiện đã tắt feature).
 - Building/Creature generator, level layout thủ công, memory objects.
+- Nhiều vết nứt / rift dẫn tới đích khác nhau: hiện chỉ một vết nứt, đi theo vòng tròn.
 - Avian Physics: chưa cần, controller đang clamp trong hộp.
 - Normal/roughness map sinh từ cùng scalar field.
 - Lưu/nạp preset RON, multiple seeds (khu vực khác nhau của nông trại).

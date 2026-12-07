@@ -5,7 +5,6 @@
 
 use bevy::prelude::*;
 
-use crate::MemoryState;
 use crate::Player;
 use crate::world::Harvester;
 
@@ -48,7 +47,6 @@ pub fn tick(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mut horror: ResMut<Horror>,
-    mut state: ResMut<MemoryState>,
     player: Query<&Transform, With<Player>>,
     mut harvester: Query<&mut Transform, (With<Harvester>, Without<Player>)>,
 ) {
@@ -66,8 +64,6 @@ pub fn tick(
             horror.phase = Phase::Darkness;
             horror.elapsed = 0.0;
             horror.light_scale = 0.0;
-            // The world remembers you noticing something was wrong.
-            state.corruption = 0.3;
         }
         Phase::Darkness if horror.elapsed > 2.5 => {
             horror.phase = Phase::Apparition;
@@ -93,7 +89,6 @@ pub fn tick(
                 for mut transform in &mut harvester {
                     transform.translation = Vec3::new(0.0, -50.0, 0.0);
                 }
-                state.corruption = 0.55;
             }
         }
         Phase::Settled if horror.elapsed > 0.8 => {

@@ -12,14 +12,30 @@ cargo run -p asset_lab -- 42 32    # đổ texture ra target/asset_lab/*.png
 cargo test --workspace             # deterministic, tiling, alpha, corruption
 ```
 
-Điều khiển: `WASD` đi, chuột nhìn, `Shift` chạy, `R` bóp méo ký ức, `H` gọi thứ trong
-nhà kho, `Esc` thoát. Trên điện thoại: ngón cái trái là cần điều khiển (kéo lên để
-tiến), ngón cái phải để ngoảnh đầu; máy phải nằm ngang.
+Điều khiển: `WASD` đi, chuột nhìn, `Shift` chạy, `E` bước qua vết nứt, `R` nhảy thẳng
+sang ký ức kế tiếp (để soi art), `H` gọi thứ trong nhà kho, `Esc` thoát. Trên điện
+thoại: ngón cái trái là cần điều khiển (kéo lên để tiến), ngón cái phải để ngoảnh đầu,
+chạm một cái vào nửa phải là tương tác; máy phải nằm ngang.
+
+## Ký ức
+
+Một seed, bốn thực tại. Vết nứt trên tường bắc đưa Elias xuống một tầng sâu hơn mỗi lần
+chạm, rồi quay lại tầng đầu:
+
+| Trạng thái | Ánh sáng | Texture | Cánh đồng |
+|---|---|---|---|
+| Happy | nắng ấm, sương mỏng | gỗ tươi | 100% |
+| Distorted | cháy nắng, sương trắng dày | bạc màu, cháy sáng | 75% |
+| Corrupted | tối, xanh lạnh | mục, nứt | 40% |
+| Forgotten | gần như đen | chỉ còn vết nứt | 12% |
+
+Nông trại nhớ những gì người chơi làm: mỗi lần bước qua, bãi cỏ quanh cửa kho bị giẫm
+rộng thêm, và từ lần thứ hai bóng người đứng sẵn trong kho — mỗi lần một gần hơn.
 
 | Biến môi trường | Tác dụng |
 |---|---|
 | `HARVEST_SEED` | seed của nông trại (mặc định 42) |
-| `HARVEST_CORRUPTION` | độ méo ký ức lúc bắt đầu (0..1) |
+| `HARVEST_MEMORY` | `happy` / `distorted` / `corrupted` / `forgotten` |
 | `HARVEST_YAW` | góc nhìn ban đầu, radian (dùng để chụp ảnh) |
 | `HARVEST_HORROR` | số giây trước khi sự kiện kinh dị xảy ra (mặc định 25) |
 | `HARVEST_SHOT` / `HARVEST_SHOT_WINDOW` | render vài frame, ghi PNG rồi thoát |
