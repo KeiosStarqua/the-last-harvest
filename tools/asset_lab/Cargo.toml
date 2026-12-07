@@ -1,0 +1,10 @@
+[package]
+name = "asset_lab"
+description = "Renders Harvest Engine textures to PNG so they can be eyeballed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+harvest-engine = { path = "../../crates/procedural" }
+image = { version = "0.25", default-features = false, features = ["png"] }

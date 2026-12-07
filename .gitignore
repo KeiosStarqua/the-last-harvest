@@ -1,0 +1,8 @@
+/target
+**/*.rs.bk
+/node_modules
+web/node_modules
+web/pkg
+web/dist
+web/.wrangler
+/dist

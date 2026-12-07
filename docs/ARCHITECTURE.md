@@ -1,0 +1,97 @@
+# Kiến trúc
+
+## Nguyên tắc
+
+1. **Asset là hàm, không phải file.** `(seed, GenerationContext) -> PixelImage`. Không có
+   PNG/texture file nào trong repo. Nếu cần hình, viết generator. Shader là code, nên
+   nằm ở `crates/game/assets/shaders/`.
+2. **Generator thuần.** Không đọc `Time`, không đọc ECS, không random toàn cục. Mọi ngẫu
+   nhiên đi qua `noise.rs` (`hash64`, `value_noise`, `fbm`) hoặc `Rng(seed)`.
+3. **Thẩm mỹ nằm ở palette, không ở code.** Muốn đổi phong cách thì sửa ramp trong
+   `crates/procedural/src/palette.rs`, không sửa vòng lặp sinh pixel.
+4. **Tile phải liền.** Mọi noise wrap theo chu kỳ lattice, texture 16/32/64 đều ghép được
+   không thấy đường nối.
+5. **Corruption là một pass duy nhất**, không phải một bộ texture riêng cho mỗi giai đoạn
+   ký ức. Pass này giữ nguyên alpha, nên sprite trong suốt vẫn trong suốt.
+6. **Nhịp kinh dị viết tay.** Procedure sinh ra căn nhà; nó không quyết định lúc nào đèn
+   tắt.
+
+## Luồng dữ liệu
+
+```
+MemoryState (seed, corruption)
+      │
+      ├─> GenerationContext { corruption, memory_age, time_of_day, resolution }
+      │
+      ├─> TextureKind::generate()
+      │        ├─ Wood / Grass / Dirt / Stone / Rift : field() → palette ramp → grade()
+      │        └─ Corn / Harvester                  : vẽ hình lên nền trong suốt
+      │                       └─> corrupt(): shear, chroma split, bleed, dead pixel,
+      │                                      drain, scanline (alpha giữ nguyên)
+      │
+      ├─> Image (Nearest + Repeat) ──> StandardMaterial (opaque hoặc Mask(0.5))
+      └─> RiftMaterial::params (seed, corruption) ──> rift.wesl
+```
+
+Trong Bevy, `world::rebuild` chạy khi `MemoryState` bị sửa: sinh lại ảnh, gán vào
+`StandardMaterial` đang có, cập nhật uniform của rift. Không respawn gì.
+
+## Render pixel
+
+Camera 3D (cuboid, PBR, fog) → `RenderTarget::Image` 320x180, `Msaa::Off`. Camera 2D
+order 1 vẽ ảnh đó bằng `Sprite` phóng to, sampler nearest, `Projection` khoá cứng
+`ScalingMode::Fixed` để ảnh phủ đúng cửa sổ. Không có post-process shader.
+
+## Sprite và shader
+
+- `CornGenerator` và `HarvesterGenerator` vẽ lên buffer trong suốt (`new_transparent`,
+  `line`). Material: `alpha_mode: Mask(0.5)`, `cull_mode: None`, `unlit: true`,
+  `NotShadowCaster`. Bóng người được billboard về phía camera mỗi frame.
+- `rift.wesl` là material riêng (`RiftMaterial`), tính toàn bộ vết nứt theo `uv` +
+  `globals.time`: đường nứt cong theo noise, vân tím bò lên, alpha trong suốt ở rìa nên
+  không thấy khung chữ nhật. Ở corruption > 0.5 có thêm slice glitch.
+- Đèn rim lạnh chỉ bật trong lúc bóng người xuất hiện, để silhouette đen đứng trước tường
+  sáng.
+
+## Horror director
+
+`horror.rs` là state machine nhỏ: `Waiting → Darkness (2.5s) → Apparition (4s) → Settled`.
+Khi vào Apparition, bóng người được đặt ở `player + forward * 4m` (clamp trong tường), đèn
+chính giảm còn 0.3, rim light bật. Kết thúc: corruption nhảy lên 0.55 vĩnh viễn — ký ức
+đã hỏng vì bạn đã thấy nó.
+
+## Đã có
+
+| Thành phần | Trạng thái |
+|---|---|
+| Noise wrap + fbm | xong, có test |
+| Palette + grade theo memory_age/time_of_day | xong |
+| Generator: wood, grass, dirt, stone, rift, corn, harvester | xong, có test |
+| Alpha trong sprite + corruption giữ alpha | xong, có test |
+| Asset lab PNG (sheet + sprite) | xong |
+| FPS controller, fog, đèn nhấp nháy | xong |
+| Nhà kho từ mesh code, cánh đồng ngô, 2 trạng thái ký ức | xong |
+| Rift bằng WESL | xong |
+| Một sự kiện kinh dị có trigger | xong |
+
+## Chưa có
+
+- Âm thanh (Bevy audio cần `libasound`; hiện đã tắt feature).
+- Building/Creature generator, level layout thủ công, memory objects.
+- Avian Physics: chưa cần, controller đang clamp trong hộp.
+- Normal/roughness map sinh từ cùng scalar field.
+- Lưu/nạp preset RON, multiple seeds (khu vực khác nhau của nông trại).
+
+## Cạm bẫy đã gặp
+
+- `AmbientLight` ở Bevy 0.20 là component trên camera; resource là `GlobalAmbientLight`.
+- `RenderTarget::Image` nhận `ImageRenderTarget` (dùng `.into()` từ handle).
+- `MouseMotion` đọc bằng `MessageReader`, không phải `EventReader`.
+- `DirectionalLight`/`PointLight` dùng `shadow_maps_enabled`, không phải `shadows_enabled`.
+- Bevy default features kéo theo `bevy_audio` (alsa) và `bevy_gilrs` (udev); cả hai không
+  có trong container này nên feature list được chọn tay trong `crates/game/Cargo.toml`.
+- Sprite 2D phóng to cần `ScalingMode::Fixed`, nếu không ảnh bị letterbox.
+- Entity spawn với `Visibility::Hidden` rồi bật lại bằng tay rất dễ sai; thay vào đó
+  park nó ngoài thế giới (y = -50) và chỉ di chuyển.
+- Asset path của Bevy lấy theo `CARGO_MANIFEST_DIR` khi chạy bằng `cargo run`, nhưng lấy
+  theo thư mục binary khi chạy trực tiếp → bản phát hành phải có `assets/` cạnh binary.

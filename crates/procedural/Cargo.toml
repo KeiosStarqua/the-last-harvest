@@ -1,0 +1,8 @@
+[package]
+name = "harvest-engine"
+description = "Procedural asset generation for The Last Harvest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -1,0 +1,360 @@
+//! The barn, the cornfield and everything that holds a generated surface.
+
+use bevy::{
+    asset::RenderAssetUsages,
+    camera::{RenderTarget, ScalingMode},
+    image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
+    math::Affine2,
+    pbr::{DistanceFog, FogFalloff},
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+};
+use harvest_engine::{PixelImage, TextureKind};
+
+use bevy::light::NotShadowCaster;
+
+use crate::rift::RiftMaterial;
+use crate::{EYE_HEIGHT, MemoryState, Player, RENDER, WINDOW};
+
+/// Marks the apparition so the horror director can move it.
+#[derive(Component)]
+pub struct Harvester;
+
+/// Marks the bulb the horror director kills.
+#[derive(Component)]
+pub struct Bulb {
+    pub base: f32,
+    /// Rim lights only burn during the apparition, to backlight the figure.
+    pub rim: bool,
+}
+
+#[derive(Resource)]
+pub struct WorldMaterials {
+    standard: Vec<(TextureKind, Handle<StandardMaterial>)>,
+    rift: Handle<RiftMaterial>,
+}
+
+pub fn pixels(kind: TextureKind, state: &MemoryState) -> PixelImage {
+    kind.generate(state.seed, &state.context())
+}
+
+/// CPU pixels -> GPU image. Nearest + repeat so 32px tiles cover whole walls.
+fn image_of(pixels: &PixelImage, images: &mut Assets<Image>) -> Handle<Image> {
+    let mut image = Image::new(
+        Extent3d {
+            width: pixels.width,
+            height: pixels.height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels.to_rgba_bytes(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    let mut sampler = ImageSamplerDescriptor::nearest();
+    sampler.address_mode_u = ImageAddressMode::Repeat;
+    sampler.address_mode_v = ImageAddressMode::Repeat;
+    image.sampler = ImageSampler::Descriptor(sampler);
+    images.add(image)
+}
+
+fn standard_material(
+    kind: TextureKind,
+    state: &MemoryState,
+    images: &mut Assets<Image>,
+    materials: &mut Assets<StandardMaterial>,
+    tile: f32,
+) -> Handle<StandardMaterial> {
+    let handle = image_of(&pixels(kind, state), images);
+    let mut material = StandardMaterial {
+        base_color_texture: Some(handle),
+        perceptual_roughness: 0.9,
+        ..default()
+    };
+    material.uv_transform = Affine2::from_scale(Vec2::splat(tile));
+    materials.add(material)
+}
+
+/// Sprites: alpha cut-out, unlit, visible from both sides.
+fn sprite_material(
+    kind: TextureKind,
+    state: &MemoryState,
+    images: &mut Assets<Image>,
+    materials: &mut Assets<StandardMaterial>,
+) -> Handle<StandardMaterial> {
+    let handle = image_of(&pixels(kind, state), images);
+    materials.add(StandardMaterial {
+        base_color_texture: Some(handle),
+        alpha_mode: AlphaMode::Mask(0.5),
+        cull_mode: None,
+        unlit: true,
+        ..default()
+    })
+}
+
+pub fn setup_scene(
+    mut commands: Commands,
+    state: Res<MemoryState>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut rift_materials: ResMut<Assets<RiftMaterial>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let wood = standard_material(TextureKind::Wood, &state, &mut images, &mut materials, 4.0);
+    let grass = standard_material(TextureKind::Grass, &state, &mut images, &mut materials, 3.0);
+    let dirt = standard_material(TextureKind::Dirt, &state, &mut images, &mut materials, 4.0);
+    let stone = standard_material(TextureKind::Stone, &state, &mut images, &mut materials, 3.0);
+    let corn = sprite_material(TextureKind::Corn, &state, &mut images, &mut materials);
+    let harvester = sprite_material(TextureKind::Harvester, &state, &mut images, &mut materials);
+
+    let rift = rift_materials.add(RiftMaterial {
+        params: Vec4::new(state.seed as f32, state.corruption, 1.0, 0.0),
+    });
+
+    commands.insert_resource(WorldMaterials {
+        standard: vec![
+            (TextureKind::Wood, wood.clone()),
+            (TextureKind::Grass, grass.clone()),
+            (TextureKind::Dirt, dirt.clone()),
+            (TextureKind::Stone, stone.clone()),
+        ],
+        rift: rift.clone(),
+    });
+
+    // Low-resolution render target, blown up by the 2D camera.
+    let mut target =
+        Image::new_target_texture(RENDER.0, RENDER.1, TextureFormat::Bgra8UnormSrgb, None);
+    target.sampler = ImageSampler::nearest();
+    let target = images.add(target);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(path) = std::env::var("HARVEST_SHOT") {
+        commands.insert_resource(crate::Shot {
+            frame: 0,
+            path,
+            target: target.clone(),
+            taken: false,
+            wait_for_scare: std::env::var("HARVEST_SHOT_PHASE").is_ok(),
+        });
+    }
+
+    let yaw: f32 = std::env::var("HARVEST_YAW")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+
+    commands.spawn((
+        Camera3d::default(),
+        Camera {
+            order: 0,
+            ..default()
+        },
+        RenderTarget::Image(target.clone().into()),
+        Msaa::Off,
+        DistanceFog {
+            color: Color::srgb(0.035, 0.035, 0.05),
+            falloff: FogFalloff::Linear {
+                start: 8.0,
+                end: 42.0,
+            },
+            ..default()
+        },
+        Transform::from_xyz(0.0, EYE_HEIGHT, 3.0).with_rotation(Quat::from_rotation_y(yaw)),
+        Player,
+    ));
+
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: 1,
+            ..default()
+        },
+        // Pin the 2D view to the window so the 320x180 frame fills it exactly.
+        Projection::Orthographic(OrthographicProjection {
+            scaling_mode: ScalingMode::Fixed {
+                width: WINDOW.0,
+                height: WINDOW.1,
+            },
+            ..OrthographicProjection::default_2d()
+        }),
+    ));
+    commands.spawn(Sprite {
+        image: target,
+        custom_size: Some(Vec2::new(WINDOW.0, WINDOW.1)),
+        ..default()
+    });
+
+    commands.spawn((
+        DirectionalLight {
+            color: Color::srgb(0.6, 0.7, 1.0),
+            illuminance: 3500.0,
+            shadow_maps_enabled: true,
+            ..default()
+        },
+        Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.9, 0.6, 0.0)),
+    ));
+
+    commands.spawn((
+        PointLight {
+            color: Color::srgb(1.0, 0.72, 0.4),
+            intensity: 900_000.0,
+            range: 20.0,
+            shadow_maps_enabled: true,
+            ..default()
+        },
+        Transform::from_xyz(0.5, 2.6, -1.0),
+        Bulb {
+            base: 900_000.0,
+            rim: false,
+        },
+    ));
+
+    // Cold rim light, dead until the apparition stands in front of it.
+    commands.spawn((
+        PointLight {
+            color: Color::srgb(0.72, 0.78, 1.0),
+            intensity: 0.0,
+            range: 9.0,
+            ..default()
+        },
+        Transform::from_xyz(0.0, 2.3, -3.8),
+        Bulb {
+            base: 500_000.0,
+            rim: true,
+        },
+    ));
+
+    let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    let wall = |commands: &mut Commands, pos: Vec3, size: Vec3, mat: &Handle<StandardMaterial>| {
+        commands.spawn((
+            Mesh3d(cube.clone()),
+            MeshMaterial3d(mat.clone()),
+            Transform::from_translation(pos).with_scale(size),
+        ));
+    };
+
+    wall(
+        &mut commands,
+        Vec3::new(0.0, -0.1, 0.0),
+        Vec3::new(34.0, 0.2, 34.0),
+        &dirt,
+    );
+    wall(
+        &mut commands,
+        Vec3::new(0.0, 3.0, 0.0),
+        Vec3::new(12.4, 0.3, 12.4),
+        &stone,
+    );
+
+    // North wall solid; south wall has the doorway.
+    wall(
+        &mut commands,
+        Vec3::new(0.0, 1.5, -6.0),
+        Vec3::new(12.2, 3.0, 0.2),
+        &wood,
+    );
+    for x in [-4.0, 4.0] {
+        wall(
+            &mut commands,
+            Vec3::new(x, 1.5, 6.0),
+            Vec3::new(4.4, 3.0, 0.2),
+            &wood,
+        );
+    }
+    // The door, hanging open into the dark.
+    wall(
+        &mut commands,
+        Vec3::new(-2.3, 1.2, 6.9),
+        Vec3::new(3.0, 2.4, 0.15),
+        &wood,
+    );
+    for x in [-6.0, 6.0] {
+        wall(
+            &mut commands,
+            Vec3::new(x, 1.5, 0.0),
+            Vec3::new(0.2, 3.0, 12.2),
+            &wood,
+        );
+    }
+    for z in [-3.0, 1.0, 4.5] {
+        wall(
+            &mut commands,
+            Vec3::new(0.0, 2.85, z),
+            Vec3::new(12.0, 0.25, 0.25),
+            &wood,
+        );
+    }
+    for (pos, size) in [
+        (Vec3::new(-4.6, 0.45, -4.2), Vec3::new(1.6, 0.9, 1.1)),
+        (Vec3::new(-4.6, 1.3, -4.2), Vec3::new(1.5, 0.8, 1.0)),
+        (Vec3::new(-3.0, 0.45, -4.9), Vec3::new(1.4, 0.9, 1.1)),
+    ] {
+        wall(&mut commands, pos, size, &grass);
+    }
+
+    // The rift: a tear in the north wall, not lit, it emits.
+    commands.spawn((
+        Mesh3d(cube.clone()),
+        MeshMaterial3d(rift),
+        Transform::from_xyz(-1.5, 1.4, -5.86).with_scale(Vec3::new(1.0, 2.2, 0.05)),
+    ));
+
+    // Cornfield outside, in rows, skipping the barn and its clearing.
+    let quad = meshes.add(Rectangle::new(1.1, 2.4));
+    let mut rng = harvest_engine::Rng::new(state.seed ^ 0x4711);
+    for gx in -18..18 {
+        for gz in 5..28 {
+            let x = gx as f32 * 1.2 + (rng.f32() - 0.5) * 0.7;
+            let z = gz as f32 * 1.2 + (rng.f32() - 0.5) * 0.7;
+            if x.abs() < 6.5 && z.abs() < 6.5 {
+                continue;
+            }
+            // A path from the door out into the field.
+            if x.abs() < 1.8 && z > 0.0 {
+                continue;
+            }
+            commands.spawn((
+                Mesh3d(quad.clone()),
+                MeshMaterial3d(corn.clone()),
+                Transform::from_xyz(x, 1.2, z)
+                    .with_rotation(Quat::from_rotation_y(rng.f32() * std::f32::consts::TAU)),
+                NotShadowCaster,
+            ));
+        }
+    }
+
+    // The apparition is parked far below the world and lifted into view on cue.
+    let shown = std::env::var("HARVEST_SHOW_HARVESTER").is_ok();
+    commands.spawn((
+        Mesh3d(meshes.add(Rectangle::new(1.0, 2.0))),
+        MeshMaterial3d(harvester),
+        if shown {
+            Transform::from_xyz(0.0, 1.1, -2.0)
+        } else {
+            Transform::from_xyz(0.0, -50.0, 0.0)
+        },
+        NotShadowCaster,
+        Harvester,
+    ));
+}
+
+/// Same seed, same barn, remembered wrong: only the surfaces change.
+pub fn rebuild(
+    state: Res<MemoryState>,
+    world: Res<WorldMaterials>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut rift_materials: ResMut<Assets<RiftMaterial>>,
+) {
+    if !state.is_changed() {
+        return;
+    }
+    for (kind, handle) in &world.standard {
+        let image = image_of(&pixels(*kind, &state), &mut images);
+        if let Some(mut material) = materials.get_mut(handle) {
+            material.base_color_texture = Some(image);
+        }
+    }
+    if let Some(mut rift) = rift_materials.get_mut(&world.rift) {
+        rift.params = Vec4::new(state.seed as f32, state.corruption, 1.0, 0.0);
+    }
+}
