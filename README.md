@@ -162,8 +162,9 @@ Worker (`web/src/worker.js`) stream nó từ release thay vào đó. CI in kích
 build và **fail nếu `dist` có file `.wasm`**; bản thân wasm được build bằng profile `web`
 (`opt-level = "z"`, `lto = "fat"`, `strip = "symbols"`, `panic = "abort"`) rồi `wasm-opt -Oz`.
 `build.json` do CI ghi vào `dist` mang `tag` (tên release) và `sha` (commit) — page đọc lúc
-boot để gọi `init(url)`; cache key của Worker chứa `sha` vì tag có thể bị build lại, còn
-SemVer thì không đổi.
+boot, tự tải wasm để đếm byte cho thanh tiến trình rồi mới gọi `init`; màn hình chờ giữ
+tới khi Rust báo world đã sinh xong. Cache key của Worker chứa `sha` vì tag có thể bị build
+lại, còn SemVer thì không đổi.
 
 Version nằm ở `[workspace.package] version` trong `Cargo.toml`; release mang đúng số đó
 (`v0.3.0`, SemVer), không mang hash commit. Push không đổi version chỉ thay asset của

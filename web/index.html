@@ -34,28 +34,113 @@
         image-rendering: pixelated;
         touch-action: none;
       }
-      #boot,
       #hint {
         position: fixed;
         left: 0;
         right: 0;
+        bottom: max(1.5rem, env(safe-area-inset-bottom));
         text-align: center;
+        font:
+          11px/1.5 ui-monospace,
+          monospace;
+        letter-spacing: 0.12em;
+        color: #8d8270;
+        opacity: 0.7;
+        pointer-events: none;
+      }
+      /* The loading screen covers the page until Rust says the first frame is
+         ready, so the download, the compile and the farm generation happen
+         behind one screen instead of behind a dead black page. */
+      #boot {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1.4rem;
+        background: radial-gradient(ellipse at 50% 45%, #14110d 0%, #000 70%);
         font:
           14px/1.5 ui-monospace,
           monospace;
         color: #8d8270;
         pointer-events: none;
+        opacity: 1;
+        transition: opacity 0.8s ease 0.15s;
       }
-      #boot {
-        top: 50%;
-        transform: translateY(-50%);
+      #boot.gone {
+        opacity: 0;
+      }
+      #boot-title {
         letter-spacing: 0.35em;
+        color: #d1c4a0;
       }
-      #hint {
-        bottom: max(1.5rem, env(safe-area-inset-bottom));
-        font-size: 11px;
-        letter-spacing: 0.12em;
-        opacity: 0.7;
+      #boot-sub {
+        margin-top: -1rem;
+        font-size: 10px;
+        letter-spacing: 0.28em;
+        color: #5d5649;
+      }
+      #boot-track {
+        width: min(16rem, 60vw);
+        height: 2px;
+        background: #262119;
+        overflow: hidden;
+      }
+      #boot.failed #boot-track {
+        visibility: hidden;
+      }
+      #boot-bar {
+        height: 100%;
+        background: #b9ac8c;
+        transform: scaleX(0);
+        transform-origin: left center;
+        transition: transform 0.2s linear;
+      }
+      #boot.waiting #boot-bar {
+        animation: boot-drift 1.6s ease-in-out infinite;
+      }
+      #boot-status {
+        min-height: 1.5em;
+        font-size: 10px;
+        letter-spacing: 0.24em;
+        color: #6b6353;
+      }
+      #boot.failed #boot-status {
+        color: #b9826a;
+      }
+      #boot-retry {
+        display: none;
+        padding: 0.5rem 1rem;
+        border: 1px solid #4a4336;
+        background: transparent;
+        color: #d1c4a0;
+        font: inherit;
+        font-size: 10px;
+        letter-spacing: 0.24em;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+      #boot.failed #boot-retry {
+        display: inline-block;
+      }
+      @keyframes boot-drift {
+        from {
+          transform: translateX(-70%) scaleX(0.35);
+        }
+        to {
+          transform: translateX(320%) scaleX(0.35);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #boot {
+          transition: none;
+        }
+        #boot.waiting #boot-bar {
+          animation: none;
+          transform: scaleX(0.35);
+        }
       }
       /* The farm is authored 16:9 and a phone held upright letterboxes it to a
          band, so ask for the turn instead of shrinking the picture. */
@@ -85,7 +170,13 @@
     </style>
   </head>
   <body>
-    <div id="boot">THE LAST HARVEST</div>
+    <div id="boot">
+      <div id="boot-title">THE LAST HARVEST</div>
+      <div id="boot-sub">A MEMORY THAT WANTS TO BE KEPT</div>
+      <div id="boot-track"><div id="boot-bar"></div></div>
+      <div id="boot-status">REMEMBERING THE FARM</div>
+      <button id="boot-retry" type="button">TRY AGAIN</button>
+    </div>
     <div id="hint">left thumb walks · right thumb looks</div>
     <div id="rotate">rotate your device</div>
     <script type="module" src="/src/main.js"></script>

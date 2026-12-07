@@ -221,8 +221,11 @@ items: 0` cùng `endings`, về title — run kết thúc, thành tích ở lạ
 
 ## Web (WASM)
 
-`web/src/main.js` đọc `./build.json` (tag + sha + route wasm) rồi `init(url)`. Nếu không có
-`build.json` (vite dev) thì dùng wasm Vite phát ra cạnh module. Worker `web/src/worker.js`
+`web/src/main.js` đọc `./build.json` (tag + sha + route wasm), tải wasm theo từng chunk để
+đếm byte cho thanh tiến trình trong `#boot`, rồi đưa `Response` đó cho `init`. Nếu không có
+`build.json` (vite dev) thì `init` tự lấy wasm Vite phát ra cạnh module. Màn hình chờ chỉ
+tan khi Rust gọi `window.harvestBoot.done()` ở cuối `setup_scene` — wasm đã compile và nông
+trại đã sinh xong — nên không còn khoảng đen giữa tải và frame đầu. Worker `web/src/worker.js`
 chỉ phục vụ `/game.wasm`: kiểm tra `tag`/`sha` bằng regex, stream từ GitHub Release, ép
 `content-type: application/wasm`, xoá `content-disposition`, cache theo URL (đã chứa sha).
 Lỗi upstream trả 502 và không cache.
@@ -254,6 +257,7 @@ build. `wasm-opt -Oz` chạy trong `npm run wasm` sau `wasm-bindgen`. Profile `w
 | Cửa đóng chặn đường, cửa quay | xong, có test |
 | Harvester rình, trượt theo tường, chạm thì respawn | xong, có test |
 | Nút cảm ứng mờ cho mobile (ring + núm) | xong, có test |
+| Màn hình chờ web: tiến trình tải wasm, chờ sinh nông trại, nút thử lại | xong |
 
 ## Chưa có
 

@@ -254,7 +254,37 @@ fn setup_scene(
         meshes,
     );
     audio::start(seed);
+    // The page keeps its loading screen up until the world actually exists.
+    boot_ready();
 }
+
+/// Close the page's loading screen. The web bundle defines `window.harvestBoot`;
+/// native has no overlay to close.
+#[cfg(target_arch = "wasm32")]
+fn boot_ready() {
+    use wasm_bindgen::{JsCast, JsValue};
+
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(boot) =
+        js_sys::Reflect::get(&JsValue::from(window), &JsValue::from_str("harvestBoot"))
+            .ok()
+            .filter(|value| value.is_object())
+    else {
+        return;
+    };
+    let Some(done) = js_sys::Reflect::get(&boot, &JsValue::from_str("done"))
+        .ok()
+        .and_then(|value| value.dyn_into::<js_sys::Function>().ok())
+    else {
+        return;
+    };
+    let _ = done.call0(&boot);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn boot_ready() {}
 
 // ------------------------------------------------------------------- systems
 
