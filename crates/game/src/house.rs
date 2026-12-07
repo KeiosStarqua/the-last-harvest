@@ -369,22 +369,27 @@ type Photos<'w, 's> = Query<
 pub fn apply_house(
     state: Res<MemoryState>,
     farm: Res<crate::memory::FarmMemory>,
+    story: Res<Story>,
     mut photos: Photos,
     mut furniture: Query<(&mut Transform, &Furniture), Without<Photo>>,
     mut doors: Query<&mut Door>,
 ) {
-    if !state.is_changed() && !farm.is_changed() {
+    if !state.is_changed() && !farm.is_changed() && !story.is_changed() {
         return;
     }
     let kind = state.kind;
 
     // The photograph survives as long as someone still remembers the faces.
-    let (visible, tilt) = match kind {
+    let (visible, mut tilt) = match kind {
         MemoryKind::Happy => (true, 0.0),
         MemoryKind::Distorted => (true, -0.14),
         MemoryKind::Corrupted => (farm.dips < 4, 0.22),
         MemoryKind::Forgotten => (false, 0.0),
     };
+    // Once he has read the back of it, the photograph never hangs straight again.
+    if story.photo_read {
+        tilt += 0.17;
+    }
     for (mut visibility, mut transform) in &mut photos {
         *visibility = if visible {
             Visibility::Inherited
