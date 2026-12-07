@@ -13,17 +13,14 @@ use harvest_engine::{PixelImage, TextureKind};
 
 use bevy::light::NotShadowCaster;
 
-use crate::memory::{FarmMemory, MemoryKind};
+use crate::house::{Colliders, HouseMaterials};
+use crate::memory::{FarmMemory, Focus, MemoryKind};
 use crate::rift::RiftMaterial;
-use crate::{EYE_HEIGHT, MemoryState, Player, RENDER, WINDOW};
+use crate::{MemoryState, Player, RENDER, WINDOW};
 
 /// Marks the apparition so the horror director can move it.
 #[derive(Component)]
 pub struct Harvester;
-
-/// A tear in the wall the player can walk through.
-#[derive(Component)]
-pub struct Rift;
 
 /// One stalk of corn: `rank` decides which memories still hold it.
 #[derive(Component)]
@@ -187,6 +184,7 @@ pub fn setup_scene(
     let stone = standard_material(TextureKind::Stone, &state, &mut images, &mut materials, 3.0);
     let corn = sprite_material(TextureKind::Corn, &state, &mut images, &mut materials);
     let harvester = sprite_material(TextureKind::Harvester, &state, &mut images, &mut materials);
+    let photo = sprite_material(TextureKind::Photo, &state, &mut images, &mut materials);
 
     let rift = rift_materials.add(RiftMaterial {
         params: Vec4::new(state.seed as f32, state.corruption(), 1.0, 0.0),
@@ -198,6 +196,7 @@ pub fn setup_scene(
             (TextureKind::Grass, grass.clone()),
             (TextureKind::Dirt, dirt.clone()),
             (TextureKind::Stone, stone.clone()),
+            (TextureKind::Photo, photo.clone()),
         ],
         rift: rift.clone(),
     });
@@ -242,7 +241,8 @@ pub fn setup_scene(
             },
             ..default()
         },
-        Transform::from_xyz(0.0, EYE_HEIGHT, 3.0).with_rotation(Quat::from_rotation_y(yaw)),
+        Transform::from_translation(crate::house::spawn_point())
+            .with_rotation(Quat::from_rotation_y(yaw)),
         Player,
     ));
 
@@ -282,6 +282,8 @@ pub fn setup_scene(
         Transform::from_xyz(0.0, 0.0, 6.0),
         Crosshair,
     ));
+    // Faint rings for a touchscreen; invisible on a mouse until a finger lands.
+    crate::touch::setup_controls(&mut commands, &mut images);
 
     commands.spawn((
         DirectionalLight {
@@ -325,13 +327,17 @@ pub fn setup_scene(
     ));
 
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let wall = |commands: &mut Commands, pos: Vec3, size: Vec3, mat: &Handle<StandardMaterial>| {
-        commands.spawn((
-            Mesh3d(cube.clone()),
-            MeshMaterial3d(mat.clone()),
-            Transform::from_translation(pos).with_scale(size),
-        ));
-    };
+    // Every upright box is also a wall the player can walk into.
+    let mut colliders = Colliders::default();
+    let mut wall =
+        |commands: &mut Commands, pos: Vec3, size: Vec3, mat: &Handle<StandardMaterial>| {
+            commands.spawn((
+                Mesh3d(cube.clone()),
+                MeshMaterial3d(mat.clone()),
+                Transform::from_translation(pos).with_scale(size),
+            ));
+            colliders.push(pos, size);
+        };
 
     wall(
         &mut commands,
@@ -397,8 +403,22 @@ pub fn setup_scene(
         Mesh3d(cube.clone()),
         MeshMaterial3d(rift),
         Transform::from_xyz(-1.5, 1.4, -5.86).with_scale(Vec3::new(1.0, 2.2, 0.05)),
-        Rift,
+        Focus::Rift,
     ));
+
+    crate::house::build(
+        &mut commands,
+        &mut meshes,
+        &mut colliders,
+        &HouseMaterials {
+            wood: wood.clone(),
+            stone: stone.clone(),
+            dirt: dirt.clone(),
+            cloth: grass.clone(),
+            photo,
+        },
+    );
+    commands.insert_resource(colliders);
 
     // Cornfield outside, in rows, skipping the barn and its clearing.
     let quad = meshes.add(Rectangle::new(1.1, 2.4));
@@ -408,6 +428,10 @@ pub fn setup_scene(
             let x = gx as f32 * 1.2 + (rng.f32() - 0.5) * 0.7;
             let z = gz as f32 * 1.2 + (rng.f32() - 0.5) * 0.7;
             if x.abs() < 6.5 && z.abs() < 6.5 {
+                continue;
+            }
+            // The house stands in the yard; nothing grows through it.
+            if x.abs() < 6.2 && (11.0..23.0).contains(&z) {
                 continue;
             }
             // A path from the door out into the field.
@@ -448,6 +472,7 @@ pub fn setup_scene(
         Transform::from_xyz(0.0, -50.0, 0.0),
         NotShadowCaster,
         Watcher,
+        crate::harvester::Stalker::default(),
     ));
 }
 
@@ -460,7 +485,6 @@ pub fn apply_memory(
     mut fog: Query<&mut DistanceFog, With<Camera3d>>,
     mut sun: Query<&mut DirectionalLight, With<Sun>>,
     mut corn: Query<(&mut Visibility, &CornStalk, &GlobalTransform), Without<Watcher>>,
-    mut watcher: Query<&mut Transform, (With<Watcher>, Without<CornStalk>)>,
     mut clear: ResMut<ClearColor>,
     mut ambient: ResMut<GlobalAmbientLight>,
 ) {
@@ -503,14 +527,6 @@ pub fn apply_memory(
             Visibility::Inherited
         } else {
             Visibility::Hidden
-        };
-    }
-
-    for mut transform in &mut watcher {
-        transform.translation = if farm.dips >= 2 {
-            Vec3::new(0.4, 1.1, (-5.0 + farm.dips as f32 * 1.5).min(3.0))
-        } else {
-            Vec3::new(0.0, -50.0, 0.0)
         };
     }
 }

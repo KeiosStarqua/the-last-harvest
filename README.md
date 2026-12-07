@@ -12,10 +12,14 @@ cargo run -p asset_lab -- 42 32    # đổ texture ra target/asset_lab/*.png
 cargo test --workspace             # deterministic, tiling, alpha, corruption
 ```
 
-Điều khiển: `WASD` đi, chuột nhìn, `Shift` chạy, `E` bước qua vết nứt, `R` nhảy thẳng
-sang ký ức kế tiếp (để soi art), `H` gọi thứ trong nhà kho, `Esc` thoát. Trên điện
-thoại: ngón cái trái là cần điều khiển (kéo lên để tiến), ngón cái phải để ngoảnh đầu,
-chạm một cái vào nửa phải là tương tác; máy phải nằm ngang.
+Điều khiển: `WASD` đi, chuột nhìn, `Shift` chạy, `E` tương tác (vết nứt, ảnh gia đình,
+cửa), `R` nhảy thẳng sang ký ức kế tiếp (để soi art), `H` gọi thứ trong nhà kho, `Esc`
+thoát. Trên điện thoại: ngón cái trái là cần điều khiển (kéo lên để tiến), ngón cái
+phải để ngoảnh đầu, chạm một cái vào nửa phải là tương tác; máy phải nằm ngang.
+
+Người chơi bắt đầu trong nhà, trước cửa. Ảnh gia đình treo trên tường bắc: đọc nó thì
+nhà kho trả lời bằng ba nhịp sáng, nghỉ, rồi ba nhịp nữa. Bước qua vết nứt trong kho để
+xuống một tầng ký ức; nhà và kho đổi theo.
 
 ## Ký ức
 
@@ -41,49 +45,70 @@ rộng thêm, và từ lần thứ hai bóng người đứng sẵn trong kho �
 | `HARVEST_SHOT` / `HARVEST_SHOT_WINDOW` | render vài frame, ghi PNG rồi thoát |
 | `HARVEST_SHOT_PHASE=1` | chờ đúng lúc bóng người xuất hiện mới chụp |
 | `HARVEST_SHOW_HARVESTER=1` | đặt sẵn bóng người trong phòng để soi art |
+| `HARVEST_DIPS` | giả lập đã bước qua vết nứt N lần (soi art) |
+| `HARVEST_WINDOW=WxH` | ghim kích thước cửa sổ; ảnh chụp headless cần cái này |
+| `HARVEST_TOUCH=1` | hiện nút cảm ứng mờ trên desktop để soi art |
 
 ## Web (WASM)
 
 ```bash
 cd web
-npm install
+npm ci
 npm run dev        # vite dev server, debug wasm
-npm run deploy     # build tại máy rồi wrangler deploy (dự phòng khi CI hỏng)
 ```
 
 Live: https://the-last-harvest.khoi0941.workers.dev
 
 ### Deploy pipeline
 
-Cloudflare không có Rust trong image build, nên WASM **không** được biên dịch ở đó.
-GitHub Actions build rồi phát hành artifact, Cloudflare chỉ tải về và deploy:
+GitHub Actions chỉ test, build và phát hành artifact. Máy cá nhân tải artifact về và
+deploy bằng Wrangler — không compile WASM, không cần credential Cloudflare trong GitHub,
+không dùng Cloudflare Workers Builds, không dùng R2:
 
 ```
 push main
-  └─ GitHub Actions: cargo → wasm-bindgen → vite build
+  └─ GitHub Actions: cargo test/clippy → wasm-bindgen → vite build
        ├─ chặn nếu wasm ≥ 25 MiB
-       ├─ release `web-<sha>` + asset `web-dist.tar.gz`
-       └─ POST Deploy Hook  ──▶  Cloudflare Workers Builds
-                                   ├─ tải release đúng sha của commit
-                                   ├─ giải nén vào web/dist
-                                   └─ npx wrangler deploy
+       └─ release `v<version>` (từ `[workspace.package]`) + asset `web-dist.tar.gz`
+
+laptop
+  └─ ./scripts/deploy.sh [tag]
+       ├─ `gh release download` (mặc định: release mới nhất)
+       ├─ kiểm tra tarball trước khi giải nén (không có đường dẫn tuyệt đối/`..`)
+       ├─ kiểm tra index.html, .js, .wasm và giới hạn 25 MiB
+       └─ `npx wrangler deploy`  ──▶  Cloudflare Workers
 ```
 
-Cấu hình một lần trong dashboard, Worker `the-last-harvest` → **Settings → Build**:
+Version nằm ở `[workspace.package] version` trong `Cargo.toml`; release mang đúng số đó
+(`v0.2.0`, SemVer), không mang hash commit. Push không đổi version chỉ thay asset của
+release hiện tại, nên tag vẫn là một mốc phiên bản chứ không phải một build. Muốn cắt
+release mới: tăng version rồi push; commit đang build được ghi trong notes của release.
 
-| trường | giá trị |
-|---|---|
-| Root directory | `web` |
-| Build command | `npm ci && curl -fsSL -o /tmp/d.tgz "https://github.com/KeiosStarqua/the-last-harvest/releases/download/web-${WORKERS_CI_COMMIT_SHA}/web-dist.tar.gz" && rm -rf dist && mkdir -p dist && tar -xzf /tmp/d.tgz -C dist && test -f dist/index.html` |
-| Deploy command | `npx wrangler deploy` |
-| Build watch paths | include `deploy/hook-only` (không tồn tại) để push **không** tự build; chỉ Deploy Hook kích hoạt |
+### Deploy từ laptop
 
-Deploy Hook lấy ở **Settings → Builds → Deploy Hooks**, dán vào secret `CF_DEPLOY_HOOK_URL`
-(`gh secret set CF_DEPLOY_HOOK_URL`). Hook được gọi ở bước cuối của job `build`, sau khi
-asset đã upload xong, nên không có cửa cho race.
+Một lần: đăng nhập Wrangler (lưu ở `~/.config/.wrangler`) và cài dependency web.
+Script tự chạy `npm ci` nếu thiếu `web/node_modules`, và không đụng tới Rust. Worker ghim
+đúng account trong `web/wrangler.jsonc` (`account_id`), nên Wrangler không hỏi lại khi máy
+đăng nhập nhiều account.
 
-Mỗi commit trên `main` sinh một release `web-<sha>` (~25 MB). Dọn định kỳ:
-`gh release list` rồi `gh release delete <tag>`.
+```bash
+cd web && npm ci && npx wrangler login
+./scripts/deploy.sh               # release mới nhất
+./scripts/deploy.sh v0.2.0        # deploy đúng version (rollback)
+./scripts/deploy.sh --dry-run     # tải + kiểm tra, không publish
+```
+
+Rollback là deploy lại release `vX.Y.Z` cũ; asset của mỗi version giữ nguyên cho tới khi
+chính version đó được build lại. Rollback được từ `v0.2.0` trở đi: `v0.1.0` chỉ có binary
+native, không có `web-dist.tar.gz`.
+
+Cloudflare không được tự build khi push Git: tắt **Workers Builds** cho Worker
+`the-last-harvest` (Settings → Builds → disconnect Git) và xoá Deploy Hook nếu còn. Không
+cần secret `CF_DEPLOY_HOOK_URL` hay `CLOUDFLARE_*` trong GitHub.
+
+Mỗi version trên `main` sinh một release SemVer `v<version>` (~25 MB); asset của release
+đó được thay cho tới khi version tăng. Dọn định kỳ: `gh release list` rồi
+`gh release delete <tag>` — nhưng giữ lại các version muốn dùng để rollback.
 
 Vỏ Vite (không dùng Trunk) để Cloudflare Worker chỉ phải phục vụ file tĩnh. `crates/game`
 bật thêm feature `webgl2` + `web`; web chạy trên WebGL2 nên không cần SharedArrayBuffer,

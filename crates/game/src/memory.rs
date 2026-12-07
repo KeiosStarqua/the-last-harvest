@@ -6,8 +6,17 @@
 use bevy::prelude::*;
 
 use crate::touch::TouchAxes;
-use crate::world::{Crosshair, Fade, Rift};
+use crate::world::{Crosshair, Fade};
 use crate::{MemoryState, Player};
+
+/// Anything the player can act on. One list keeps the crosshair honest: it
+/// warms up for whatever is in reach, not just for rifts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Component)]
+pub enum Focus {
+    Rift,
+    Photo,
+    Door,
+}
 
 /// One remembered version of the farm, ordered from intact to almost gone.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -98,7 +107,7 @@ impl MemoryKind {
             Self::Happy => (Color::srgb(0.72, 0.72, 0.6), 30.0, 130.0),
             Self::Distorted => (Color::srgb(0.95, 0.95, 0.9), 90.0, 400.0),
             Self::Corrupted => (Color::srgb(0.03, 0.03, 0.045), 5.0, 26.0),
-            Self::Forgotten => (Color::srgb(0.0, 0.0, 0.0), 1.0, 7.0),
+            Self::Forgotten => (Color::srgb(0.0, 0.0, 0.0), 1.0, 12.0),
         }
     }
 
@@ -107,7 +116,7 @@ impl MemoryKind {
             Self::Happy => (Color::srgb(1.0, 0.94, 0.8), 2200.0),
             Self::Distorted => (Color::srgb(1.0, 1.0, 0.98), 6000.0),
             Self::Corrupted => (Color::srgb(0.35, 0.42, 0.62), 220.0),
-            Self::Forgotten => (Color::srgb(0.2, 0.2, 0.3), 40.0),
+            Self::Forgotten => (Color::srgb(0.2, 0.2, 0.3), 110.0),
         }
     }
 
@@ -116,7 +125,7 @@ impl MemoryKind {
             Self::Happy => (Color::srgb(1.0, 0.9, 0.7), 14000.0),
             Self::Distorted => (Color::srgb(1.0, 1.0, 1.0), 26000.0),
             Self::Corrupted => (Color::srgb(0.4, 0.45, 0.7), 1400.0),
-            Self::Forgotten => (Color::srgb(0.3, 0.3, 0.4), 60.0),
+            Self::Forgotten => (Color::srgb(0.3, 0.3, 0.4), 260.0),
         }
     }
 }
@@ -135,10 +144,10 @@ impl FarmMemory {
     }
 }
 
-/// Whether a rift is in reach and being looked at.
+/// What the player is close enough to, and looking at.
 #[derive(Resource, Default)]
 pub struct Reach {
-    pub rift: bool,
+    pub focus: Option<Focus>,
 }
 
 /// The walk through: black out, change memory, fade back in.
@@ -164,17 +173,25 @@ const AIM: f32 = 0.75;
 
 pub fn sense(
     player: Query<&Transform, With<Player>>,
-    rifts: Query<&Transform, With<Rift>>,
+    targets: Query<(&Transform, &Focus)>,
     mut reach: ResMut<Reach>,
 ) {
     let Ok(player) = player.single() else {
         return;
     };
     let forward = player.rotation * Vec3::NEG_Z;
-    reach.rift = rifts.iter().any(|rift| {
-        let to = rift.translation - player.translation;
-        to.length() < REACH && forward.dot(to.normalize_or_zero()) > AIM
-    });
+    let mut best: Option<(f32, Focus)> = None;
+    for (transform, focus) in &targets {
+        let to = transform.translation - player.translation;
+        let distance = to.length();
+        if distance >= REACH || forward.dot(to.normalize_or_zero()) <= AIM {
+            continue;
+        }
+        if best.is_none_or(|(near, _)| distance < near) {
+            best = Some((distance, *focus));
+        }
+    }
+    reach.focus = best.map(|(_, focus)| focus);
 }
 
 pub fn interact(
@@ -183,7 +200,7 @@ pub fn interact(
     reach: Res<Reach>,
     mut passing: ResMut<Passing>,
 ) {
-    if !reach.rift || passing.busy() {
+    if reach.focus != Some(Focus::Rift) || passing.busy() {
         return;
     }
     // E on a keyboard, a tap without dragging on a phone.
@@ -226,7 +243,7 @@ pub fn crosshair(
     mut dots: Query<(&mut Sprite, &mut Transform), With<Crosshair>>,
 ) {
     for (mut sprite, mut transform) in &mut dots {
-        let (colour, size) = if reach.rift {
+        let (colour, size) = if reach.focus.is_some() {
             (Color::srgb(0.95, 0.75, 1.0), 7.0)
         } else {
             (Color::srgba(0.55, 0.52, 0.46, 0.55), 4.0)

@@ -71,6 +71,35 @@ bao nhiêu phần của nó còn được nhớ.
 - `memory::sense` là nơi duy nhất quyết định "có rift trong tầm": khoảng cách < 2.8m và
   `dot(forward, to) > 0.75`. Crosshair đổi màu theo đó — đó là toàn bộ UI.
 - Tương tác: `E` trên bàn phím, chạm-không-kéo ở nửa phải trên điện thoại (`TouchAxes::tap`).
+- Nút cảm ứng: hai vòng mờ ở hai góc dưới cùng một núm chạy theo ngón cái
+  (`touch::draw_controls`). Chỉ hiện sau lần chạm đầu (`TouchAxes::seen`), nên chuột không
+  thấy gì; `HARVEST_TOUCH=1` bật sẵn để soi art trên desktop.
+
+## Nhà và vật thể
+
+`house.rs`. Nhà nằm ở z = 12..22, hai phòng ngăn bởi vách z = 17, cửa quay quanh bản lề
+(x = -1.3) nên mở/đóng bằng cách xoay pivot, không phải đổi mesh.
+
+- **Collision**: `Colliders` giữ một `Aabb` cho mỗi khối đứng (bỏ qua sàn/trần vì
+  `size.y < 1.0`). `move_with_collision` thử từng trục riêng để trượt dọc tường thay vì
+  dính. Không có physics crate; đây là toàn bộ va chạm của game.
+- **Tương tác**: `Focus` là component duy nhất đánh dấu thứ bấm được (`Rift`, `Photo`,
+  `Door`). `memory::sense` chọn mục gần nhất trong 2.8 m và trong góc nhìn; crosshair
+  đổi màu theo `Reach::focus`. Không có chữ trên màn hình.
+- **Ảnh gia đình**: `TextureKind::Photo` vẽ ba người; `ctx.corruption` xoá mặt trước
+  (mắt → đầu đặc → không đầu → chỉ còn vệt mờ). Cùng một generator, bốn mức ký ức.
+- **Tiếng gõ**: không có audio (xem "Chưa có"). `house::knocks` bật một `PointLight`
+  riêng treo trên cửa kho — ba nháy, nghỉ 1.1 s, ba nháy. Đó là thứ người chơi *thấy*.
+- **Nhà đổi theo ký ức**: `apply_house` đổi độ nghiêng/độ hiện của ảnh, dịch đồ đạc
+  (mỗi ký ức một vector lệch), và đóng/mở cửa (Forgotten luôn đóng; Corrupted đóng cho
+  tới khi `dips >= 2` thì tự mở).
+
+## Harvester
+
+`harvester.rs` là state machine thứ hai, tách khỏi `horror.rs` (cái đó là scare script).
+`Stalk::{Dormant, Watching, Approaching, Retreating}`; nó chỉ đi khi người chơi **không**
+nhìn (góc nhìn ±35°), dừng ở 2.5 m, và lùi khi bị nhìn gần. `dips` quyết định nó có tồn
+tại và đi nhanh đến đâu. Nó đi xuyên tường nhà/kho — `shortcut:` có ghi trong file.
 
 ## Horror director
 
@@ -94,10 +123,17 @@ vết nứt quyết định.
 | Một sự kiện kinh dị có trigger | xong |
 | Bốn trạng thái ký ức + vòng chuyển có fade | xong, có test |
 | Nông trại nhớ hành vi (cỏ giẫm, bóng người tiến gần) | xong |
+| Nhà hai phòng, cửa quay, va chạm AABB | xong |
+| Ảnh gia đình mất dần chi tiết theo ký ức | xong, có test |
+| Ba nhịp gõ bằng đèn + cửa tự mở | xong |
+| Harvester rình (chỉ đi khi bị nhìn ra chỗ khác) | xong, có test |
+| Nút cảm ứng mờ cho mobile (ring + núm) | xong, có test |
 
 ## Chưa có
 
-- Âm thanh (Bevy audio cần `libasound`; hiện đã tắt feature).
+- Âm thanh: `bevy_audio` cần `libasound` khi build và cộng ~2-3 MB vào wasm, trong khi
+  bundle đã ở 24.5/25 MiB mà Cloudflare cho phép. Dời sang Phase 5, phải cắt
+  `bevy_gltf`/`bevy_animation` trước. Hiện "tiếng gõ" là ánh sáng, không phải tiếng.
 - Building/Creature generator, level layout thủ công, memory objects.
 - Nhiều vết nứt / rift dẫn tới đích khác nhau: hiện chỉ một vết nứt, đi theo vòng tròn.
 - Avian Physics: chưa cần, controller đang clamp trong hộp.
@@ -124,3 +160,6 @@ vết nứt quyết định.
   delta touch thì tốc độ xoay gấp đôi → bỏ qua mouse khi `TouchAxes::active`.
 - Điện thoại dọc: canvas backing không co theo chiều dọc, game nằm trong một dải 16:9 →
   `#rotate` trong `web/index.html` che và yêu cầu xoay máy thay vì phóng méo hình.
+- Camera 2D `Fixed { 1280, 720 }` kéo giãn theo cửa sổ, nên một hình tròn vẽ bằng world
+  unit bị méo theo tỉ lệ màn hình; HUD cảm ứng phải đặt và đo theo pixel màn hình
+  (`WINDOW / window.size`).

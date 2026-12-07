@@ -56,10 +56,12 @@ pub enum TextureKind {
     Corn,
     /// The Harvester: a tall silhouette on transparency.
     Harvester,
+    /// The family photograph: the only tile that loses its people to memory.
+    Photo,
 }
 
 impl TextureKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Wood,
         Self::Grass,
         Self::Dirt,
@@ -67,10 +69,18 @@ impl TextureKind {
         Self::Rift,
         Self::Corn,
         Self::Harvester,
+        Self::Photo,
     ];
 
     /// Tileable, square materials — the ones the contact sheet shows.
-    pub const SQUARE: [Self; 5] = [Self::Wood, Self::Grass, Self::Dirt, Self::Stone, Self::Rift];
+    pub const SQUARE: [Self; 6] = [
+        Self::Wood,
+        Self::Grass,
+        Self::Dirt,
+        Self::Stone,
+        Self::Rift,
+        Self::Photo,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -81,6 +91,7 @@ impl TextureKind {
             Self::Rift => "rift",
             Self::Corn => "corn",
             Self::Harvester => "harvester",
+            Self::Photo => "photo",
         }
     }
 
@@ -101,6 +112,7 @@ impl TextureKind {
             Self::Rift => RiftGenerator.generate(seed, ctx),
             Self::Corn => CornGenerator.generate(seed, ctx),
             Self::Harvester => HarvesterGenerator.generate(seed, ctx),
+            Self::Photo => PhotoGenerator.generate(seed, ctx),
         }
     }
 }
@@ -353,6 +365,150 @@ impl AssetGenerator for HarvesterGenerator {
     }
 }
 
+/// Aged photo paper: shadow, mid, highlight.
+const PHOTO_PAPER: Palette = Palette(&[
+    [96, 80, 60],
+    [156, 136, 106],
+    [198, 180, 146],
+    [228, 214, 182],
+]);
+
+/// The family photograph: paper, dark frame, three standing figures. Unlike the
+/// other tiles it is never "undamaged" — what erodes is the people in it.
+pub struct PhotoGenerator;
+
+impl AssetGenerator for PhotoGenerator {
+    type Output = PixelImage;
+
+    fn generate(&self, seed: u64, ctx: &GenerationContext) -> PixelImage {
+        let size = ctx.resolution.max(8) as i32;
+        let mut img = PixelImage::square(size as u32);
+        let mut rng = Rng::new(seed ^ 0x0f07_0a11);
+
+        // One number drives the whole erosion: corruption sets the level, age
+        // nudges it, so the four looks are thresholds of a single ramp.
+        let rot = (ctx.corruption + ctx.memory_age * 0.15).clamp(0.0, 1.0);
+
+        // Paper first: uneven sepia, stains older than the photo itself.
+        for y in 0..size {
+            for x in 0..size {
+                let (u, v) = (x as f32 / size as f32, y as f32 / size as f32);
+                let grain = fbm(u * 9.0, v * 9.0, seed ^ 0x9a1e, 3, 9, 9);
+                let stain = fbm(u * 2.0 + 5.0, v * 2.0, seed ^ 0x5c1, 2, 2, 2);
+                img.set(x, y, PHOTO_PAPER.ramp(0.62 + grain * 0.28 - stain * 0.18));
+            }
+        }
+
+        let ink = [40, 30, 22];
+        let skin = [198, 160, 118];
+        let paper = PHOTO_PAPER.ramp(0.7);
+
+        // The frame outlives the faces; at full collapse it is only a suggestion
+        // of a rectangle, pale enough to read as paper.
+        let frame = (size as f32 * 0.05).max(1.0) as i32;
+        let frame_colour = mix(ink, paper, rot * 0.8);
+        for i in 0..size {
+            for d in 0..frame {
+                img.set(i, d, frame_colour);
+                img.set(i, size - 1 - d, frame_colour);
+                img.set(d, i, frame_colour);
+                img.set(size - 1 - d, i, frame_colour);
+            }
+        }
+
+        // Father, mother, child: (centre x, feet y, body height, head radius),
+        // all fractions of the frame. The smallest figure is the first to go.
+        let figures = [
+            (0.37, 0.83, 0.48, 0.055),
+            (0.53, 0.83, 0.42, 0.048),
+            (0.67, 0.83, 0.25, 0.036),
+        ];
+
+        // Before the bodies vanish their edges soften into the paper.
+        let soft = ((rot - 0.6) / 0.25).clamp(0.0, 1.0);
+
+        if rot <= 0.85 {
+            for (fx, feet_f, height_f, head_f) in figures {
+                // Per-seed pose jitter: every print is a slightly different
+                // afternoon, without moving the composition.
+                let cx = (fx + (rng.f32() - 0.5) * 0.05) * size as f32;
+                let feet = ((feet_f + (rng.f32() - 0.5) * 0.02) * size as f32) as i32;
+                let top = feet - (height_f * size as f32) as i32;
+                let hr = (head_f * size as f32).max(1.5);
+                let body = mix(ink, paper, soft * 0.45);
+
+                // Coat or dress: narrow shoulders, wider hem, so it reads as a
+                // person rather than a bar even at 32px.
+                for y in top..=feet {
+                    let t = (y - top) as f32 / (feet - top).max(1) as f32;
+                    let half = hr * (0.9 + 1.1 * t);
+                    let (x0, x1) = ((cx - half) as i32, (cx + half) as i32);
+                    for x in x0..=x1 {
+                        img.set(x, y, body);
+                    }
+                    img.set(x0, y, mix(body, paper, 0.5));
+                    img.set(x1, y, mix(body, paper, 0.5));
+                }
+
+                if rot >= 0.6 {
+                    continue; // heads gone; the bodies are all that is left
+                }
+
+                // Skin while the memory holds, a featureless dark blob once it
+                // does not: the face is what recall drops first.
+                let (hx, hy) = (cx, top as f32 - hr * 0.8);
+                let head = if rot < 0.35 {
+                    skin
+                } else {
+                    mix(ink, paper, 0.15)
+                };
+                for y in (hy - hr) as i32..=(hy + hr) as i32 {
+                    for x in (hx - hr) as i32..=(hx + hr) as i32 {
+                        if (x as f32 - hx).hypot(y as f32 - hy) <= hr {
+                            img.set(x, y, head);
+                        }
+                    }
+                }
+
+                if rot < 0.35 && hr >= 2.0 {
+                    let ex = (hr * 0.4) as i32;
+                    let ey = (hy - hr * 0.3) as i32;
+                    img.set(hx as i32 - ex, ey, ink);
+                    img.set(hx as i32 + ex, ey, ink);
+                }
+            }
+        } else {
+            // Collapse: a pale rectangle and a few smudges where the figures
+            // stood. No shape survives, only the count of them.
+            let smudge = mix(paper, [150, 128, 98], 0.45);
+            for _ in 0..4 {
+                let cx = rng.f32() * size as f32;
+                let top = size as f32 * (0.3 + rng.f32() * 0.2);
+                let len = size as f32 * (0.2 + rng.f32() * 0.25);
+                for y in top as i32..(top + len) as i32 {
+                    let half = size as f32 * 0.02;
+                    for x in (cx - half) as i32..=(cx + half) as i32 {
+                        img.set(x, y, smudge);
+                    }
+                }
+            }
+        }
+
+        corrupt(&mut img, ctx.corruption * 0.7, seed);
+        img
+    }
+}
+
+/// Blend two colours; the photo's erosion mixes every colour it fades.
+fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [
+        (a[0] as f32 + (b[0] as f32 - a[0] as f32) * t) as u8,
+        (a[1] as f32 + (b[1] as f32 - a[1] as f32) * t) as u8,
+        (a[2] as f32 + (b[2] as f32 - a[2] as f32) * t) as u8,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,5 +582,18 @@ mod tests {
             corruption,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn photo_erodes_with_corruption() {
+        let dark = |img: &PixelImage| img.pixels.iter().filter(|p| p[0] < 90).count();
+        let intact = PhotoGenerator.generate(42, &static_ctx(0.0));
+        let gone = PhotoGenerator.generate(42, &static_ctx(0.95));
+        assert!(
+            dark(&gone) * 4 < dark(&intact),
+            "photo keeps {} dark pixels at 0.95 vs {} intact",
+            dark(&gone),
+            dark(&intact)
+        );
     }
 }

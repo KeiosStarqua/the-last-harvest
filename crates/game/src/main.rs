@@ -4,7 +4,9 @@
 //! Controls: WASD move, mouse look, Shift run, E walk through a rift, R skip to
 //! the next memory, H summon the apparition, Esc quit.
 
+mod harvester;
 mod horror;
+mod house;
 mod memory;
 mod rift;
 mod touch;
@@ -32,8 +34,6 @@ use world::Bulb;
 pub const RENDER: (u32, u32) = (320, 180);
 pub const WINDOW: (f32, f32) = (1280.0, 720.0);
 pub const EYE_HEIGHT: f32 = 1.6;
-/// Half-extent of the walkable area, just inside the walls.
-const BOUNDS: f32 = 5.4;
 
 /// One remembered world. The seed never changes; only which memory is being
 /// played decides how much of it survives.
@@ -75,13 +75,26 @@ struct Shot {
     wait_for_scare: bool,
 }
 
+/// `HARVEST_WINDOW=1280x720` pins the window, which headless review shots need:
+/// the compositor may hand back a portrait window and the review images come
+/// out stretched.
+fn window_size() -> (u32, u32) {
+    std::env::var("HARVEST_WINDOW")
+        .ok()
+        .and_then(|spec| {
+            let (w, h) = spec.split_once('x')?;
+            Some((w.parse().ok()?, h.parse().ok()?))
+        })
+        .unwrap_or((WINDOW.0 as u32, WINDOW.1 as u32))
+}
+
 fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(WindowPlugin {
                 primary_window: Some(Window {
                     title: "The Last Harvest".into(),
-                    resolution: (WINDOW.0 as u32, WINDOW.1 as u32).into(),
+                    resolution: window_size().into(),
                     ..default()
                 }),
                 ..default()
@@ -106,7 +119,11 @@ fn main() {
             resolution: 32,
         })
         .init_resource::<Horror>()
-        .init_resource::<touch::TouchAxes>()
+        .insert_resource(touch::TouchAxes {
+            // Review switch: show the touch pads on a desktop to check how faint they read.
+            seen: std::env::var_os("HARVEST_TOUCH").is_some(),
+            ..default()
+        })
         .insert_resource(memory::FarmMemory {
             // Review switch: look at the farm after N crossings.
             dips: std::env::var("HARVEST_DIPS")
@@ -116,21 +133,27 @@ fn main() {
         })
         .init_resource::<memory::Reach>()
         .init_resource::<memory::Passing>()
+        .init_resource::<house::Story>()
         .add_systems(Startup, (world::setup_scene, grab_cursor).chain())
         .add_systems(
             Update,
             (
-                touch::read_touches,
+                (touch::read_touches, touch::draw_controls).chain(),
                 look,
                 lock_on_click,
                 walk,
                 (memory::sense, memory::interact, memory::tick).chain(),
                 memory::crosshair,
+                house::interact,
+                house::swing,
+                house::knocks,
+                house::apply_house,
                 skip_memory,
                 world::apply_memory,
                 world::rebuild,
                 world::fit_render_target,
                 flicker,
+                harvester::stalk,
                 horror::tick,
                 horror::billboard,
                 maybe_screenshot,
@@ -197,6 +220,7 @@ fn walk(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
     touch: Res<touch::TouchAxes>,
+    colliders: Res<house::Colliders>,
     mut player: Query<&mut Transform, With<Player>>,
 ) {
     let Ok(mut transform) = player.single_mut() else {
@@ -233,10 +257,7 @@ fn walk(
         * speed
         * time.delta_secs();
 
-    let t = &mut transform.translation;
-    t.x = (t.x + step.x).clamp(-BOUNDS, BOUNDS);
-    t.z = (t.z + step.z).clamp(-BOUNDS, BOUNDS);
-    t.y = EYE_HEIGHT;
+    house::move_with_collision(&mut transform, step, &colliders);
 }
 
 /// R jumps straight to the next memory without the walk, for review and for
@@ -286,7 +307,7 @@ fn maybe_screenshot(
     let ready = if shot.wait_for_scare {
         horror.phase == horror::Phase::Apparition && horror.elapsed > 1.0
     } else {
-        shot.frame == 120
+        shot.frame == 180
     };
     if ready && !shot.taken {
         shot.taken = true;

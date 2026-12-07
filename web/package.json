@@ -7,7 +7,6 @@
     "wasm": "cargo build --profile web -p the_last_harvest --target wasm32-unknown-unknown --manifest-path ../Cargo.toml && wasm-bindgen --target web --no-typescript --out-dir pkg --out-name the_last_harvest ../target/wasm32-unknown-unknown/web/the_last_harvest.wasm && wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue --enable-simd pkg/the_last_harvest_bg.wasm -o pkg/the_last_harvest_bg.wasm",
     "dev": "npm run wasm:dev && vite",
     "build": "npm run wasm && vite build",
-    "deploy": "npm run build && wrangler deploy",
     "preview": "vite preview"
   },
   "devDependencies": {

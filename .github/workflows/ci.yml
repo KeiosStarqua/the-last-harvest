@@ -64,30 +64,28 @@ jobs:
           bytes=$(stat -c%s pkg/the_last_harvest_bg.wasm)
           echo "wasm: $((bytes / 1048576)) MiB ($bytes bytes)"
           test "$bytes" -lt $((25 * 1048576))
-      # Cloudflare's build image has no Rust toolchain, so the deployable
-      # directory travels as a release asset and Workers Builds only unpacks it.
+      # The deployable directory travels as a release asset; scripts/deploy.sh
+      # unpacks and publishes it from a laptop with Wrangler.
       - name: Package dist
         working-directory: web
         run: tar -czf "$RUNNER_TEMP/web-dist.tar.gz" -C dist .
+      # Release tags are the game version (`v0.2.0`), so the number lives in
+      # Cargo.toml and a release is a deliberate milestone, not a commit hash.
+      - name: Resolve version
+        id: version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 |
+            jq -r '.packages[] | select(.name == "the_last_harvest") | .version')
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "release v$version"
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tag="web-$GITHUB_SHA"
+          tag="v${{ steps.version.outputs.value }}"
+          # Same version, newer build: the asset is replaced, the tag is not.
           gh release view "$tag" >/dev/null 2>&1 ||
-            gh release create "$tag" --title "$tag" --notes "Browser build of $GITHUB_SHA."
+            gh release create "$tag" --title "$tag" --notes "Browser build of v${{ steps.version.outputs.value }} ($GITHUB_SHA)."
           gh release upload "$tag" "$RUNNER_TEMP/web-dist.tar.gz" --clobber
           echo "asset: https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/web-dist.tar.gz"
-      # After the asset, never before: the Cloudflare build downloads this exact
-      # release by commit sha, so it cannot start ahead of the upload.
-      - name: Trigger Cloudflare build
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          CF_DEPLOY_HOOK_URL: ${{ secrets.CF_DEPLOY_HOOK_URL }}
-        run: |
-          if [ -z "$CF_DEPLOY_HOOK_URL" ]; then
-            echo "::warning::CF_DEPLOY_HOOK_URL is not set; skipping the deploy trigger."
-            exit 0
-          fi
-          curl -fsS -X POST "$CF_DEPLOY_HOOK_URL"
