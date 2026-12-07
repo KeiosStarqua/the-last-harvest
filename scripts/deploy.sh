@@ -66,7 +66,7 @@ if find "$work/dist" -name '*.wasm' -print -quit | grep -q .; then
     fail "dist carries a wasm; it must be streamed from the release"
 fi
 # build.json is what the page reads to find that route, tag and cache key.
-wasm=$(sed -n 's/.*"wasm":"\(\/game\.wasm?tag=v[0-9.]*&sha=[0-9a-f]\{40\}\)".*/\1/p' \
+wasm=$(sed -n 's/.*"wasm":[[:space:]]*"\(\/game\.wasm?tag=v[0-9.]*&sha=[0-9a-f]\{40\}\)".*/\1/p' \
     "$work/dist/build.json" 2>/dev/null)
 [ -n "$wasm" ] || fail "build.json has no tag/sha for the wasm route"
 
