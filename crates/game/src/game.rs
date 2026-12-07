@@ -88,7 +88,7 @@ impl Chapter {
         match self {
             Self::One => Vec3::new(0.0, crate::EYE_HEIGHT, 7.5),
             Self::Two => Vec3::new(3.0, crate::EYE_HEIGHT, 8.5),
-            Self::Three => Vec3::new(0.0, crate::EYE_HEIGHT, 13.0),
+            Self::Three => Vec3::new(0.0, crate::EYE_HEIGHT, 24.0),
             Self::Four => Vec3::new(0.0, crate::EYE_HEIGHT, 1.5),
             Self::Five => Vec3::new(1.0, crate::EYE_HEIGHT, 19.2),
             Self::Six => Vec3::new(22.0, crate::EYE_HEIGHT, -14.0),
@@ -222,7 +222,7 @@ impl Game {
             mode: Mode::Title,
             chapter: Chapter::One,
             seed,
-            endings_seen: save.map(|s| s.endings).unwrap_or(0),
+            endings_seen: save.map(|s| s.endings & 0b111).unwrap_or(0),
             save_available: save.is_some(),
             pending: None,
             ending: None,
@@ -279,6 +279,7 @@ pub fn menu(
     // Pointer-lock click also lands here on the title screen; it is a start.
     let confirm = keys.just_pressed(KeyCode::Enter)
         || keys.just_pressed(KeyCode::Space)
+        || keys.just_pressed(KeyCode::KeyE)
         || touch.tap
         || mouse.just_pressed(MouseButton::Left);
 
@@ -389,6 +390,7 @@ pub fn apply_enter(
     inventory: Res<Inventory>,
     mut farm: ResMut<crate::memory::FarmMemory>,
     mut story: ResMut<Story>,
+    mut horror: ResMut<crate::horror::Horror>,
     mut doors: Query<&mut Door>,
     mut player: Query<&mut Transform, With<Player>>,
     mut bed: MessageWriter<audio::SetBed>,
@@ -398,8 +400,13 @@ pub fn apply_enter(
     for Enter(chapter) in enter.read() {
         let chapter = *chapter;
         game.chapter = chapter;
+        state.seed = game.seed;
         state.kind = chapter.memory();
         farm.dips = chapter.index().saturating_sub(1) as u32;
+        // The scripted apparition is a one-shot per run, not per process.
+        if chapter == Chapter::One {
+            *horror = crate::horror::Horror::default();
+        }
         story.photo_read = progress.has(Flag::Photo);
         story.knocks = if progress.has(Flag::Knocks) { 6 } else { 0 };
         story.knock_t = 0.0;
@@ -430,8 +437,11 @@ pub fn apply_enter(
             items: inventory.bits,
             endings: game.endings_seen,
         };
-        crate::save::store(&save);
-        game.save_available = true;
+        // Review jumps must not overwrite the player's real save.
+        if std::env::var_os("HARVEST_PLAY").is_none() {
+            crate::save::store(&save);
+            game.save_available = true;
+        }
 
         bed.write(audio::SetBed(chapter.bed()));
         sfx.write(audio::Sfx::Rift);

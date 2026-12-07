@@ -66,7 +66,7 @@ impl MemoryKind {
             Self::Happy => 0.95,
             Self::Distorted => 0.85,
             Self::Corrupted => 0.3,
-            Self::Forgotten => 0.08,
+            Self::Forgotten => 0.28,
         }
     }
 
@@ -95,7 +95,7 @@ impl MemoryKind {
             Self::Happy => (Color::srgb(1.0, 0.94, 0.8), 2200.0),
             Self::Distorted => (Color::srgb(1.0, 1.0, 0.98), 6000.0),
             Self::Corrupted => (Color::srgb(0.35, 0.42, 0.62), 220.0),
-            Self::Forgotten => (Color::srgb(0.2, 0.2, 0.3), 110.0),
+            Self::Forgotten => (Color::srgb(0.2, 0.2, 0.3), 500.0),
         }
     }
 
@@ -104,7 +104,7 @@ impl MemoryKind {
             Self::Happy => (Color::srgb(1.0, 0.9, 0.7), 14000.0),
             Self::Distorted => (Color::srgb(1.0, 1.0, 1.0), 26000.0),
             Self::Corrupted => (Color::srgb(0.4, 0.45, 0.7), 1400.0),
-            Self::Forgotten => (Color::srgb(0.3, 0.3, 0.4), 260.0),
+            Self::Forgotten => (Color::srgb(0.3, 0.3, 0.4), 900.0),
         }
     }
 }

@@ -30,6 +30,11 @@ pub fn say(message: &mut Message, text: impl Into<String>) {
 #[derive(Component)]
 pub struct Glyph;
 
+/// Dark bands behind the top and bottom text; they keep the HUD readable on
+/// the bright memories without a font shadow.
+#[derive(Component)]
+pub struct HudBar;
+
 #[derive(Resource)]
 pub struct Atlas {
     index: std::collections::HashMap<char, u32>,
@@ -140,6 +145,16 @@ pub fn setup(commands: &mut Commands, images: &mut Assets<Image>) {
             Glyph,
         ));
     }
+    for (y, height) in [(325.0, 70.0), (-298.0, 124.0)] {
+        commands.spawn((
+            Sprite::from_color(
+                Color::srgba(0.02, 0.02, 0.03, 0.55),
+                Vec2::new(1280.0, height),
+            ),
+            Transform::from_xyz(0.0, y, Z - 1.0),
+            HudBar,
+        ));
+    }
 }
 
 struct Line {
@@ -184,6 +199,7 @@ pub fn tick(time: Res<Time>, mut message: ResMut<Message>, mut game: ResMut<Game
     game.title_t = (game.title_t - time.delta_secs()).max(0.0);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn draw(
     game: Res<Game>,
     progress: Res<Progress>,
@@ -192,7 +208,15 @@ pub fn draw(
     message: Res<Message>,
     atlas: Res<Atlas>,
     mut glyphs: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<Glyph>>,
+    mut bars: Query<&mut Visibility, (With<HudBar>, Without<Glyph>)>,
 ) {
+    for mut visibility in &mut bars {
+        *visibility = if game.mode == Mode::Playing {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
     let mut lines: Vec<Line> = Vec::new();
     match game.mode {
         Mode::Title => {
@@ -219,11 +243,17 @@ pub fn draw(
             }
             lines.push(Line::left(inventory.summary(), -630.0, -340.0, 1.5, DIM));
             if game.title_t > 0.0 {
+                let card = match game.chapter {
+                    crate::game::Chapter::Two | crate::game::Chapter::Three => {
+                        Color::srgb(0.16, 0.1, 0.06)
+                    }
+                    _ => PALE,
+                };
                 lines.push(Line::centre(
                     game.chapter.title(),
                     40.0,
                     4.0,
-                    Color::srgba(0.94, 0.92, 0.86, (game.title_t / 2.0).min(1.0)),
+                    card.with_alpha((game.title_t / 2.0).min(1.0)),
                 ));
             }
         }

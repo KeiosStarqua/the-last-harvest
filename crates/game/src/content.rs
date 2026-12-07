@@ -121,25 +121,17 @@ pub fn build_architecture(
 /// Every chapter object, spawned once and shown by `apply`.
 pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let mut pickup = |chapter: Chapter, item: Item, pos: Vec3, scale: Vec3, mat: usize| {
-        commands.spawn((
-            Mesh3d(cube.clone()),
-            MeshMaterial3d(mats.glow[mat].clone()),
-            Transform::from_translation(pos).with_scale(scale),
-            Prop {
-                chapter,
-                item: Some(item),
-                requires: None,
-            },
-            Interactable {
-                act: Act::Pick(item),
-                chapter: Some(chapter),
-            },
-        ));
-    };
-
+    // Shared by the chapter-six pickups and their corner lights.
+    let roots = [
+        (Item::RootA, Vec3::new(19.2, 0.6, -17.0)),
+        (Item::RootB, Vec3::new(24.8, 0.6, -17.0)),
+        (Item::RootC, Vec3::new(22.0, 0.6, -11.0)),
+    ];
     // 1. Homecoming.
-    pickup(
+    spawn_pickup(
+        commands,
+        &cube,
+        mats,
         Chapter::One,
         Item::Letter,
         Vec3::new(0.8, 1.0, 9.2),
@@ -147,21 +139,30 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
         1,
     );
     // 2. The good years.
-    pickup(
+    spawn_pickup(
+        commands,
+        &cube,
+        mats,
         Chapter::Two,
         Item::Kite,
         Vec3::new(4.4, 0.9, 10.2),
         Vec3::new(0.5, 0.6, 0.5),
         0,
     );
-    pickup(
+    spawn_pickup(
+        commands,
+        &cube,
+        mats,
         Chapter::Two,
         Item::Pie,
-        Vec3::new(-3.4, 1.05, 20.2),
+        Vec3::new(-2.4, 0.6, 20.2),
         Vec3::splat(0.45),
         1,
     );
-    pickup(
+    spawn_pickup(
+        commands,
+        &cube,
+        mats,
         Chapter::Two,
         Item::Drawing,
         Vec3::new(2.6, 1.05, 19.6),
@@ -170,11 +171,20 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     );
     // 3. The empty field.
     for (item, pos) in [
-        (Item::DollA, Vec3::new(0.0, 0.9, 18.0)),
+        (Item::DollA, Vec3::new(8.0, 0.9, 14.0)),
         (Item::DollB, Vec3::new(-12.0, 0.9, 25.0)),
         (Item::DollC, Vec3::new(13.0, 0.9, 21.0)),
     ] {
-        pickup(Chapter::Three, item, pos, Vec3::new(0.35, 0.9, 0.35), 2);
+        spawn_pickup(
+            commands,
+            &cube,
+            mats,
+            Chapter::Three,
+            item,
+            pos,
+            Vec3::new(0.35, 0.9, 0.35),
+            2,
+        );
     }
     // 4. The animal room.
     for (item, pos) in [
@@ -182,9 +192,21 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
         (Item::TapeB, Vec3::new(5.0, 1.1, 2.0)),
         (Item::TapeC, Vec3::new(5.0, 1.1, 4.0)),
     ] {
-        pickup(Chapter::Four, item, pos, Vec3::new(0.4, 0.25, 0.3), 2);
+        spawn_pickup(
+            commands,
+            &cube,
+            mats,
+            Chapter::Four,
+            item,
+            pos,
+            Vec3::new(0.4, 0.25, 0.3),
+            2,
+        );
     }
-    pickup(
+    spawn_pickup(
+        commands,
+        &cube,
+        mats,
         Chapter::Four,
         Item::Key,
         Vec3::new(-4.8, 0.6, 2.0),
@@ -192,20 +214,40 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
         0,
     );
     // 5. Mother's voice.
-    pickup(
+    spawn_pickup(
+        commands,
+        &cube,
+        mats,
         Chapter::Five,
         Item::Locket,
         Vec3::new(3.2, 0.9, 19.6),
         Vec3::splat(0.3),
         1,
     );
+    // A dim rose light marks each root in the dark cellar.
+    for (_, pos) in roots {
+        commands.spawn((
+            PointLight {
+                color: Color::srgb(0.9, 0.4, 0.75),
+                intensity: 22_000.0,
+                range: 6.0,
+                ..default()
+            },
+            Transform::from_translation(pos + Vec3::Y),
+        ));
+    }
     // 6. The harvest.
-    for (item, pos) in [
-        (Item::RootA, Vec3::new(19.2, 0.6, -17.0)),
-        (Item::RootB, Vec3::new(24.8, 0.6, -17.0)),
-        (Item::RootC, Vec3::new(22.0, 0.6, -11.0)),
-    ] {
-        pickup(Chapter::Six, item, pos, Vec3::new(0.4, 1.2, 0.4), 2);
+    for (item, pos) in roots {
+        spawn_pickup(
+            commands,
+            &cube,
+            mats,
+            Chapter::Six,
+            item,
+            pos,
+            Vec3::new(0.4, 1.2, 0.4),
+            2,
+        );
     }
 
     // Chapter 5's stove and hatch are verbs, not pickups.
@@ -316,6 +358,33 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
         ))
         .id();
     commands.entity(pivot).add_child(slab);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_pickup(
+    commands: &mut Commands,
+    cube: &Handle<Mesh>,
+    mats: &Mats,
+    chapter: Chapter,
+    item: Item,
+    pos: Vec3,
+    scale: Vec3,
+    mat: usize,
+) {
+    commands.spawn((
+        Mesh3d(cube.clone()),
+        MeshMaterial3d(mats.glow[mat].clone()),
+        Transform::from_translation(pos).with_scale(scale),
+        Prop {
+            chapter,
+            item: Some(item),
+            requires: None,
+        },
+        Interactable {
+            act: Act::Pick(item),
+            chapter: Some(chapter),
+        },
+    ));
 }
 
 /// Show only the objects this chapter still holds, and move the rift.

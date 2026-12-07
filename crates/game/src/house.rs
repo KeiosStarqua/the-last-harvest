@@ -87,12 +87,6 @@ pub enum DoorKind {
     Stall,
 }
 
-/// Furniture that sits in a different place in a different memory.
-#[derive(Component)]
-pub struct Furniture {
-    pub home: Vec3,
-}
-
 /// The lamp over the barn door. The knocking is its only light.
 #[derive(Component)]
 pub struct KnockLight;
@@ -251,8 +245,9 @@ pub fn build(
         .id();
     commands.entity(pivot).add_child(slab);
 
-    // Furniture. `home` is where it belongs; `apply_house` moves it when the
-    // memory is wrong about the room.
+    // Furniture. It stays where it is: the colliders and the interaction
+    // markers are built from these positions, and memory shifts moved the
+    // mesh away from both.
     for (pos, size, mat) in [
         (
             Vec3::new(2.6, 0.4, 19.6),
@@ -284,7 +279,6 @@ pub fn build(
             Mesh3d(cube.clone()),
             MeshMaterial3d(mat.clone()),
             Transform::from_translation(pos).with_scale(size),
-            Furniture { home: pos },
         ));
         colliders.push(pos, size);
     }
@@ -410,32 +404,37 @@ pub fn door_aabb(pivot: &Transform, door: &Door) -> Aabb {
     }
 }
 
-/// Keep the door colliders equal to the slabs the player can see.
-pub fn sync_doors(mut colliders: ResMut<Colliders>, doors: Query<(&Transform, &Door)>) {
+/// Keep the door colliders equal to the slabs the player can see. A door that
+/// closes on the player is not solid until they step out, so it can never trap
+/// a run inside its own slab.
+pub fn sync_doors(
+    mut colliders: ResMut<Colliders>,
+    doors: Query<(&Transform, &Door)>,
+    player: Query<&Transform, With<crate::Player>>,
+) {
+    let eye = player
+        .single()
+        .ok()
+        .map(|t| Vec2::new(t.translation.x, t.translation.z));
     let closed = doors
         .iter()
         .filter(|(_, door)| !door.open)
         .map(|(transform, door)| door_aabb(transform, door))
+        .filter(|aabb| !eye.is_some_and(|eye| aabb.overlaps(eye, 0.0)))
         .collect();
     colliders.set_doors(closed);
 }
 
-/// The photograph is the only thing that both moves and hides.
-type Photos<'w, 's> = Query<
-    'w,
-    's,
-    (&'static mut Visibility, &'static mut Transform),
-    (With<Photo>, Without<Furniture>),
->;
+/// The photograph is the only thing in the house that both moves and hides.
+type Photos<'w, 's> = Query<'w, 's, (&'static mut Visibility, &'static mut Transform), With<Photo>>;
 
-/// What the memory does to the house: the photo and the furniture. Doors are
-/// the player's business now, so the chapter change leaves them alone.
+/// What the memory does to the house: the photograph. Doors are the player's
+/// business now, so the chapter change leaves them alone.
 pub fn apply_house(
     state: Res<MemoryState>,
     farm: Res<crate::memory::FarmMemory>,
     story: Res<Story>,
     mut photos: Photos,
-    mut furniture: Query<(&mut Transform, &Furniture), Without<Photo>>,
 ) {
     if !state.is_changed() && !farm.is_changed() && !story.is_changed() {
         return;
@@ -461,17 +460,6 @@ pub fn apply_house(
         };
         let (yaw, _, _) = transform.rotation.to_euler(EulerRot::YXZ);
         transform.rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(tilt);
-    }
-
-    // In a wrong memory the furniture is not where he left it.
-    let shift = match kind {
-        MemoryKind::Happy => Vec3::ZERO,
-        MemoryKind::Distorted => Vec3::new(0.35, 0.0, -0.5),
-        MemoryKind::Corrupted => Vec3::new(-0.8, 0.0, 0.9),
-        MemoryKind::Forgotten => Vec3::new(1.6, 0.0, 1.2),
-    };
-    for (mut transform, item) in &mut furniture {
-        transform.translation = item.home + shift;
     }
 }
 

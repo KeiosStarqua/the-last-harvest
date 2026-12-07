@@ -564,7 +564,7 @@ pub fn follow_lantern(
     let eye = player.single().map(|t| t.translation).unwrap_or_default();
     for (mut transform, mut light) in &mut lanterns {
         transform.translation = eye;
-        light.intensity = if on { 70_000.0 } else { 0.0 };
+        light.intensity = if on { 120_000.0 } else { 0.0 };
     }
 }
 

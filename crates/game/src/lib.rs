@@ -120,6 +120,9 @@ pub fn run() {
     if std::env::var_os("HARVEST_PLAY").is_some() {
         game.mode = Mode::Playing;
         game.chapter = start_chapter();
+        // The normal path runs `apply_enter`; review jumps must too, so the
+        // stall opens, the HUD gets its chapter card and the save is written.
+        game.pending = Some(game.chapter);
     }
 
     App::new()

@@ -87,8 +87,7 @@ pub fn tick(
                 let forward = player.rotation * Vec3::NEG_Z;
                 let spot = player.translation + forward * 4.0;
                 for mut transform in &mut harvester {
-                    transform.translation =
-                        Vec3::new(spot.x.clamp(-5.2, 5.2), 1.1, spot.z.clamp(-5.2, 5.2));
+                    transform.translation = Vec3::new(spot.x.clamp(-28.0, 28.0), 1.1, spot.z);
                 }
             }
         }
