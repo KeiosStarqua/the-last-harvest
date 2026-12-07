@@ -25,6 +25,23 @@ nhà kho, `Esc` thoát.
 | `HARVEST_SHOT_PHASE=1` | chờ đúng lúc bóng người xuất hiện mới chụp |
 | `HARVEST_SHOW_HARVESTER=1` | đặt sẵn bóng người trong phòng để soi art |
 
+## Web (WASM)
+
+```bash
+cd web
+npm install
+npm run dev        # vite dev server, debug wasm
+npm run deploy     # profile `web` + wasm-opt, then wrangler deploy
+```
+
+Live: https://the-last-harvest.khoi0941.workers.dev
+
+Vỏ Vite (không dùng Trunk) để Cloudflare Worker chỉ phải phục vụ file tĩnh. `crates/game`
+bật thêm feature `webgl2` + `web`; web chạy trên WebGL2 nên không cần SharedArrayBuffer,
+`multi_threaded` tự tắt trên wasm. Pointer lock chỉ được cấp sau click đầu tiên, kéo chuột
+vẫn xoay được khi chưa khoá. Chi tiết trong
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#web-wasm).
+
 ## Cấu trúc
 
 ```
