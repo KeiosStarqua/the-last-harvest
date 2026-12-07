@@ -60,10 +60,10 @@ pub fn read_touches(touches: Res<Touches>, window: Query<&Window>, mut axes: Res
     let Ok(window) = window.single() else {
         return;
     };
-    // Touch positions arrive in CSS pixels, not in the window's logical units
-    // (winit divides the canvas size by the device pixel ratio but not touches),
-    // so the split has to be measured in physical pixels.
-    let split = window.physical_width() as f32 * 0.5;
+    // bevy_winit converts touch positions to logical pixels, the same unit as
+    // `window.width()`; comparing against physical_width doubled the split on a
+    // phone, so a right-half thumb classified as walking.
+    let split = window.width() * 0.5;
 
     for touch in touches.iter_just_released() {
         if touch.start_position().x >= split && touch.distance().length() < 16.0 {
