@@ -131,9 +131,10 @@ vết nứt quyết định.
 
 ## Chưa có
 
-- Âm thanh: `bevy_audio` cần `libasound` khi build và cộng ~2-3 MB vào wasm, trong khi
-  bundle đã ở 24.5/25 MiB mà Cloudflare cho phép. Dời sang Phase 5, phải cắt
-  `bevy_gltf`/`bevy_animation` trước. Hiện "tiếng gõ" là ánh sáng, không phải tiếng.
+- Âm thanh: `bevy_audio` cần `libasound` khi build native và cộng ~2-3 MB vào wasm. Trần
+  25 MiB của Cloudflare không còn chặn (wasm stream từ release, xem README), nhưng vẫn dời
+  sang Phase 5 cho tới khi cắt `bevy_gltf`/`bevy_animation`. Hiện "tiếng gõ" là ánh sáng,
+  không phải tiếng.
 - Building/Creature generator, level layout thủ công, memory objects.
 - Nhiều vết nứt / rift dẫn tới đích khác nhau: hiện chỉ một vết nứt, đi theo vòng tròn.
 - Avian Physics: chưa cần, controller đang clamp trong hộp.

@@ -68,16 +68,27 @@ không dùng Cloudflare Workers Builds, không dùng R2:
 ```
 push main
   └─ GitHub Actions: cargo test/clippy → wasm-bindgen → vite build
-       ├─ chặn nếu wasm ≥ 25 MiB
-       └─ release `v<version>` (từ `[workspace.package]`) + asset `web-dist.tar.gz`
+       └─ release `v<version>` (từ `[workspace.package]`)
+            ├─ asset `the_last_harvest_bg.wasm`   (~24 MiB, Worker stream về)
+            └─ asset `web-dist.tar.gz`            (~0.5 MB, không chứa wasm)
 
 laptop
   └─ ./scripts/deploy.sh [tag]
        ├─ `gh release download` (mặc định: release mới nhất)
        ├─ kiểm tra tarball trước khi giải nén (không có đường dẫn tuyệt đối/`..`)
-       ├─ kiểm tra index.html, .js, .wasm và giới hạn 25 MiB
+       ├─ kiểm tra index.html, .js, build.json, và không có wasm trong dist
        └─ `npx wrangler deploy`  ──▶  Cloudflare Workers
+
+trình duyệt
+  └─ /game.wasm?tag=v0.2.0&sha=<commit>
+       └─ Worker stream asset từ GitHub Release, cache ở edge theo sha
 ```
+
+WASM không nằm trong static assets khi deploy: Cloudflare chặn file asset > 25 MiB, và
+wasm Bevy đã ở 24 MiB. Worker (`web/src/worker.js`) stream nó từ release thay vào đó, nên
+bundle deploy nhỏ và game được phép vượt 25 MiB. `build.json` do CI ghi vào `dist` mang
+`tag` (tên release) và `sha` (commit) — page đọc lúc boot để gọi `init(url)`; cache key
+của Worker chứa `sha` vì tag có thể bị build lại, còn SemVer thì không đổi.
 
 Version nằm ở `[workspace.package] version` trong `Cargo.toml`; release mang đúng số đó
 (`v0.2.0`, SemVer), không mang hash commit. Push không đổi version chỉ thay asset của

@@ -9,5 +9,12 @@ addEventListener(
   },
 );
 
+// The wasm is not in this bundle: build.json names the Worker route that streams
+// it from the release. Without build.json (vite dev) init falls back to the wasm
+// vite emitted next to this module.
+const build = await fetch("./build.json")
+  .then((r) => (r.ok ? r.json() : null))
+  .catch(() => null);
+
 // Bevy appends its own canvas; drop the title card once it exists.
-init().then(() => document.getElementById("boot")?.remove());
+init(build?.wasm).then(() => document.getElementById("boot")?.remove());

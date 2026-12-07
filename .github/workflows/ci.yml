@@ -57,18 +57,20 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
-      # Cloudflare Workers rejects a single asset over 25 MiB.
-      - name: Check wasm size
+      # This used to be a hard 25 MiB test because the wasm shipped inside the
+      # deploy; the Worker streams it from the release now, so only report it.
+      - name: Report wasm size
         working-directory: web
         run: |
           bytes=$(stat -c%s pkg/the_last_harvest_bg.wasm)
           echo "wasm: $((bytes / 1048576)) MiB ($bytes bytes)"
-          test "$bytes" -lt $((25 * 1048576))
-      # The deployable directory travels as a release asset; scripts/deploy.sh
-      # unpacks and publishes it from a laptop with Wrangler.
-      - name: Package dist
+      - name: Check dist carries no wasm
         working-directory: web
-        run: tar -czf "$RUNNER_TEMP/web-dist.tar.gz" -C dist .
+        run: |
+          if find dist -name '*.wasm' -print -quit | grep -q .; then
+            echo "the wasm is served by the Worker, not deployed as an asset" >&2
+            exit 1
+          fi
       # Release tags are the game version (`v0.2.0`), so the number lives in
       # Cargo.toml and a release is a deliberate milestone, not a commit hash.
       - name: Resolve version
@@ -78,14 +80,31 @@ jobs:
             jq -r '.packages[] | select(.name == "the_last_harvest") | .version')
           echo "value=$version" >> "$GITHUB_OUTPUT"
           echo "release v$version"
+      # The page reads this at boot. The tag names the release, the sha keys the
+      # Worker's cache: a rebuilt tag must not serve the previous wasm.
+      - name: Write build.json
+        working-directory: web
+        env:
+          TAG: v${{ steps.version.outputs.value }}
+        run: |
+          jq -n --arg tag "$TAG" --arg sha "$GITHUB_SHA" \
+            '{tag: $tag, sha: $sha, wasm: ("/game.wasm?tag=" + $tag + "&sha=" + $sha)}' \
+            > dist/build.json
+          cat dist/build.json
+      # The deployable directory travels as a release asset; scripts/deploy.sh
+      # unpacks and publishes it from a laptop with Wrangler.
+      - name: Package dist
+        working-directory: web
+        run: tar -czf "$RUNNER_TEMP/web-dist.tar.gz" -C dist .
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="v${{ steps.version.outputs.value }}"
-          # Same version, newer build: the asset is replaced, the tag is not.
+          # Same version, newer build: the assets are replaced, the tag is not.
           gh release view "$tag" >/dev/null 2>&1 ||
             gh release create "$tag" --title "$tag" --notes "Browser build of v${{ steps.version.outputs.value }} ($GITHUB_SHA)."
-          gh release upload "$tag" "$RUNNER_TEMP/web-dist.tar.gz" --clobber
-          echo "asset: https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/web-dist.tar.gz"
+          gh release upload "$tag" "$RUNNER_TEMP/web-dist.tar.gz" web/pkg/the_last_harvest_bg.wasm --clobber
+          echo "dist: https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/web-dist.tar.gz"
+          echo "wasm: https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/the_last_harvest_bg.wasm"

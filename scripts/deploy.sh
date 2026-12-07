@@ -58,13 +58,17 @@ fail() {
 }
 [ -s "$work/dist/index.html" ] || fail "no index.html"
 grep -q 'assets/' "$work/dist/index.html" || fail "index.html has no asset bundle"
-wasm=$(find "$work/dist" -name '*.wasm' -type f -print -quit)
-[ -n "$wasm" ] || fail "no .wasm file"
 js=$(find "$work/dist" -name '*.js' -type f -print -quit)
 [ -n "$js" ] || fail "no .js bundle"
-bytes=$(wc -c < "$wasm")
-[ "$bytes" -lt $((25 * 1048576)) ] ||
-    fail "wasm is $((bytes / 1048576)) MiB, over Cloudflare's 25 MiB asset limit"
+# The Worker streams the wasm from the release instead of serving it as a static
+# asset; that is what freed the deploy from Cloudflare's 25 MiB per-asset limit.
+if find "$work/dist" -name '*.wasm' -print -quit | grep -q .; then
+    fail "dist carries a wasm; it must be streamed from the release"
+fi
+# build.json is what the page reads to find that route, tag and cache key.
+wasm=$(sed -n 's/.*"wasm":"\(\/game\.wasm?tag=v[0-9.]*&sha=[0-9a-f]\{40\}\)".*/\1/p' \
+    "$work/dist/build.json" 2>/dev/null)
+[ -n "$wasm" ] || fail "build.json has no tag/sha for the wasm route"
 
 if [ ! -x "$web/node_modules/.bin/wrangler" ]; then
     echo "installing web dependencies (Wrangler only)"
@@ -73,7 +77,7 @@ fi
 
 rm -rf "$web/dist"
 cp -R "$work/dist/." "$web/dist/"
-echo "deploying $tag ($((bytes / 1048576)) MiB wasm)"
+echo "deploying $tag ($wasm)"
 
 if [ "$dry_run" = 1 ]; then
     (cd "$web" && npx --no-install wrangler deploy --dry-run)
