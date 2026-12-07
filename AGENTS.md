@@ -29,6 +29,14 @@ The Last Harvest — Bevy 0.20 + Rust, first-person pixel horror.
   `cargo test -p <crate>` while editing are fine; the full suite is CI's job.
 - **Verify behaviour on CI.** `cargo test --workspace` must pass there; keep determinism
   and corruption tests green.
+- **Cloudflare goes through the `cf` CLI**, not Wrangler: `cf auth whoami`, `cf workers
+  list`, `cf docs search "…"`, `cf cli search "…"`. It is already logged in on this
+  machine, so never ask for a Wrangler login to check or purge anything.
+- **The one exception is the deploy**: `scripts/deploy.sh` still runs `npx wrangler
+  deploy`, because `cf deploy` autoconfigures the project (`cloudflare.config.ts`,
+  `@cloudflare/vite-plugin`) and would publish a Worker named after `web/package.json`
+  instead of `the-last-harvest`. Migrating to `cf deploy` is a deliberate task, never a
+  side effect of another one.
 
 ## Bevy 0.20 gotchas already hit here
 
