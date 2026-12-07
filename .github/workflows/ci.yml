@@ -28,8 +28,11 @@ jobs:
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace
 
-  wasm:
+  build:
     runs-on: ubuntu-latest
+    # Publishing the release asset is the only write this job needs.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -52,7 +55,7 @@ jobs:
           cargo install wasm-bindgen-cli --version "$version" --locked
       - run: npm ci
         working-directory: web
-      - run: npm run wasm
+      - run: npm run build
         working-directory: web
       # Cloudflare Workers rejects a single asset over 25 MiB.
       - name: Check wasm size
@@ -61,3 +64,30 @@ jobs:
           bytes=$(stat -c%s pkg/the_last_harvest_bg.wasm)
           echo "wasm: $((bytes / 1048576)) MiB ($bytes bytes)"
           test "$bytes" -lt $((25 * 1048576))
+      # Cloudflare's build image has no Rust toolchain, so the deployable
+      # directory travels as a release asset and Workers Builds only unpacks it.
+      - name: Package dist
+        working-directory: web
+        run: tar -czf "$RUNNER_TEMP/web-dist.tar.gz" -C dist .
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="web-$GITHUB_SHA"
+          gh release view "$tag" >/dev/null 2>&1 ||
+            gh release create "$tag" --title "$tag" --notes "Browser build of $GITHUB_SHA."
+          gh release upload "$tag" "$RUNNER_TEMP/web-dist.tar.gz" --clobber
+          echo "asset: https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/web-dist.tar.gz"
+      # After the asset, never before: the Cloudflare build downloads this exact
+      # release by commit sha, so it cannot start ahead of the upload.
+      - name: Trigger Cloudflare build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          CF_DEPLOY_HOOK_URL: ${{ secrets.CF_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$CF_DEPLOY_HOOK_URL" ]; then
+            echo "::warning::CF_DEPLOY_HOOK_URL is not set; skipping the deploy trigger."
+            exit 0
+          fi
+          curl -fsS -X POST "$CF_DEPLOY_HOOK_URL"

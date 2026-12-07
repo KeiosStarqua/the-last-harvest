@@ -32,10 +32,42 @@ tiến), ngón cái phải để ngoảnh đầu; máy phải nằm ngang.
 cd web
 npm install
 npm run dev        # vite dev server, debug wasm
-npm run deploy     # profile `web` + wasm-opt, then wrangler deploy
+npm run deploy     # build tại máy rồi wrangler deploy (dự phòng khi CI hỏng)
 ```
 
 Live: https://the-last-harvest.khoi0941.workers.dev
+
+### Deploy pipeline
+
+Cloudflare không có Rust trong image build, nên WASM **không** được biên dịch ở đó.
+GitHub Actions build rồi phát hành artifact, Cloudflare chỉ tải về và deploy:
+
+```
+push main
+  └─ GitHub Actions: cargo → wasm-bindgen → vite build
+       ├─ chặn nếu wasm ≥ 25 MiB
+       ├─ release `web-<sha>` + asset `web-dist.tar.gz`
+       └─ POST Deploy Hook  ──▶  Cloudflare Workers Builds
+                                   ├─ tải release đúng sha của commit
+                                   ├─ giải nén vào web/dist
+                                   └─ npx wrangler deploy
+```
+
+Cấu hình một lần trong dashboard, Worker `the-last-harvest` → **Settings → Build**:
+
+| trường | giá trị |
+|---|---|
+| Root directory | `web` |
+| Build command | `npm ci && curl -fsSL -o /tmp/d.tgz "https://github.com/KeiosStarqua/the-last-harvest/releases/download/web-${WORKERS_CI_COMMIT_SHA}/web-dist.tar.gz" && rm -rf dist && mkdir -p dist && tar -xzf /tmp/d.tgz -C dist && test -f dist/index.html` |
+| Deploy command | `npx wrangler deploy` |
+| Build watch paths | include `deploy/hook-only` (không tồn tại) để push **không** tự build; chỉ Deploy Hook kích hoạt |
+
+Deploy Hook lấy ở **Settings → Builds → Deploy Hooks**, dán vào secret `CF_DEPLOY_HOOK_URL`
+(`gh secret set CF_DEPLOY_HOOK_URL`). Hook được gọi ở bước cuối của job `build`, sau khi
+asset đã upload xong, nên không có cửa cho race.
+
+Mỗi commit trên `main` sinh một release `web-<sha>` (~25 MB). Dọn định kỳ:
+`gh release list` rồi `gh release delete <tag>`.
 
 Vỏ Vite (không dùng Trunk) để Cloudflare Worker chỉ phải phục vụ file tĩnh. `crates/game`
 bật thêm feature `webgl2` + `web`; web chạy trên WebGL2 nên không cần SharedArrayBuffer,
