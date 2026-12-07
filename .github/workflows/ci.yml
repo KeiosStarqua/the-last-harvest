@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # winit links libwayland-client when the `wayland` feature is on.
+      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets
+      - run: cargo test --workspace
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wasm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The CLI must match the wasm-bindgen crate in Cargo.lock exactly, so read
+      # the version from the lock instead of using latest.
+      - name: Install wasm-bindgen
+        run: |
+          version=$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          echo "wasm-bindgen-cli $version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - run: npm ci
+        working-directory: web
+      - run: npm run wasm
+        working-directory: web
+      # Cloudflare Workers rejects a single asset over 25 MiB.
+      - name: Check wasm size
+        working-directory: web
+        run: |
+          bytes=$(stat -c%s pkg/the_last_harvest_bg.wasm)
+          echo "wasm: $((bytes / 1048576)) MiB ($bytes bytes)"
+          test "$bytes" -lt $((25 * 1048576))
