@@ -15,6 +15,13 @@ export default {
     // Everything else is a static asset and never reaches this script.
     if (url.pathname !== "/game.wasm")
       return new Response("not found\n", { status: 404 });
+    // A HEAD from a monitor or a probe must not fetch (and cache) the 20 MB
+    // body with an empty response, which would break the next real player.
+    if (req.method !== "GET")
+      return new Response("method not allowed\n", {
+        status: 405,
+        headers: { allow: "GET" },
+      });
 
     const tag = url.searchParams.get("tag") ?? "";
     const sha = url.searchParams.get("sha") ?? "";
