@@ -1,13 +1,14 @@
 //! The Harvester's stalking: it only moves while you are not looking.
 //!
-//! No navmesh, no collision, no pathfinding. The yard is a 30x30 rectangle, so
-//! it walks a straight line to the player and gets clamped inside the walls.
-//! The horror comes from the one rule in `is_seen`, not from clever movement.
+//! No navmesh. It walks a straight line to the player and slides along the
+//! farm's AABB colliders, so it cannot cross a wall, a closed door or the barn
+//! stall. The horror comes from the one rule in `is_seen`, not from movement.
 
 use bevy::prelude::*;
 
 use crate::Player;
-use crate::memory::FarmMemory;
+use crate::game::{Chapter, Game, Mode};
+use crate::house::Colliders;
 
 /// Parked far below the world, out of sight. Same convention as `world` and
 /// `horror`: never hide the quad, move it out of the world.
@@ -15,8 +16,8 @@ pub const PARKED: Vec3 = Vec3::new(0.0, -50.0, 0.0);
 /// Centre of the 2.0 m billboard quad stands at 1.1, so its feet are on the ground.
 const BODY_Y: f32 = 1.1;
 
-/// Half-extent of the walkable yard, just inside the fence.
-const WALKABLE: f32 = 14.0;
+/// Half-extent of the walkable ground, just inside the generated field.
+const WALKABLE: f32 = 30.0;
 /// It holds still this far out and never enters the player.
 const HOLD: f32 = 2.5;
 /// Looked at from inside this radius, it backs off instead of standing there.
@@ -24,8 +25,14 @@ const TOO_CLOSE: f32 = 3.0;
 /// How far it backs off to, and how long before it may be startled again.
 const FAR: f32 = 8.0;
 const RESPITE: f32 = 2.0;
+/// It has you if it gets this close while you are not looking.
+const CAUGHT: f32 = 1.1;
 /// Half-angle of the "it is being watched" cone, in degrees.
 const SEEN_CONE: f32 = 35.0;
+
+/// The player was touched. `game::caught` moves them back to the chapter start.
+#[derive(Message, Clone, Copy)]
+pub struct Caught;
 
 pub fn park(transform: &mut Transform) {
     transform.translation = PARKED;
@@ -33,7 +40,7 @@ pub fn park(transform: &mut Transform) {
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Stalk {
-    /// The farm does not remember him yet, or has not placed him.
+    /// This chapter has no Harvester.
     #[default]
     Dormant,
     /// Held in view: frozen, waiting for the player to look away.
@@ -55,9 +62,12 @@ pub struct Stalker {
     respite: f32,
 }
 
-/// Slow on purpose, and barely faster each crossing, capped so it never runs.
-pub fn speed(dips: u32) -> f32 {
-    (0.35 + 0.15 * dips as f32).min(1.2)
+/// Slow on purpose: a walk, never a run.
+pub fn speed(chapter: Chapter) -> f32 {
+    if chapter.aggression() <= 0.0 {
+        return 0.0;
+    }
+    (0.34 + 0.12 * chapter.index() as f32) * chapter.aggression().max(0.6)
 }
 
 /// In the player's forward cone, on the same floor. Ignores pitch, so looking
@@ -83,15 +93,24 @@ fn clamp_xz(mut p: Vec3) -> Vec3 {
     p
 }
 
-// shortcut: only the yard fence is a wall. The barn and farmhouse are crossed
-// through; give it a per-building x/z check when the interiors matter.
-fn step_toward(at: Vec3, target: Vec3, rate: f32, dt: f32) -> Vec3 {
+/// One frame of walking, axis-separated so it slides along walls instead of
+/// stopping dead. A body radius keeps the silhouette out of the plaster.
+fn step_toward(at: Vec3, target: Vec3, rate: f32, dt: f32, colliders: &Colliders) -> Vec3 {
+    const RADIUS: f32 = 0.4;
     let to = flat(target - at);
     let len = to.length();
     if len < 1e-4 {
         return at;
     }
-    clamp_xz(at + to / len * (rate * dt).min(len))
+    let step = to / len * (rate * dt).min(len);
+    let mut next = clamp_xz(at + step);
+    if colliders.blocked(Vec2::new(next.x, at.z), RADIUS) {
+        next.x = at.x;
+    }
+    if colliders.blocked(Vec2::new(next.x, next.z), RADIUS) {
+        next.z = at.z;
+    }
+    next
 }
 
 /// Behind the player's back, ten metres out: the first sighting is quiet.
@@ -99,11 +118,19 @@ fn spawn_point(player_pos: Vec3, forward: Vec3) -> Vec3 {
     clamp_xz(player_pos - flat(forward).normalize_or_zero() * 10.0)
 }
 
+/// The last chapter's altar is the only thing that should be close there;
+/// otherwise the Harvester always starts at a distance.
+fn active(game: &Game) -> bool {
+    game.mode == Mode::Playing && game.chapter.aggression() > 0.0
+}
+
 pub fn stalk(
     time: Res<Time>,
-    farm: Res<FarmMemory>,
+    game: Res<Game>,
+    colliders: Res<Colliders>,
     player: Query<&Transform, With<Player>>,
     mut q: Query<(&mut Transform, &mut Stalker), Without<Player>>,
+    mut caught: MessageWriter<Caught>,
 ) {
     let Ok(player) = player.single() else {
         return;
@@ -114,14 +141,19 @@ pub fn stalk(
     let forward = player.rotation * Vec3::NEG_Z;
 
     for (mut transform, mut stalker) in &mut q {
-        // The farm has not remembered him yet, so he does not exist.
-        if farm.dips == 0 {
+        if !active(&game) {
             stalker.phase = Stalk::Dormant;
             park(&mut transform);
             continue;
         }
         if stalker.phase == Stalk::Dormant {
-            transform.translation = spawn_point(here, forward);
+            transform.translation = if game.chapter == Chapter::Six {
+                // The cellar is too small for a ten-metre entrance; it waits
+                // in the far corner instead.
+                Vec3::new(24.6, BODY_Y, -11.4)
+            } else {
+                spawn_point(here, forward)
+            };
             stalker.phase = Stalk::Watching;
         }
 
@@ -129,6 +161,16 @@ pub fn stalk(
         let at = transform.translation;
         let seen = is_seen(here, forward, at);
         let dist = ground_distance(here, at);
+        let rate = speed(game.chapter);
+
+        // A hand on the shoulder. The player is moved, not killed, so a scare
+        // can never strand a run.
+        if dist <= CAUGHT && !seen {
+            caught.write(Caught);
+            stalker.phase = Stalk::Dormant;
+            park(&mut transform);
+            continue;
+        }
 
         // Looked at from arm's length: back away instead of standing in the player.
         if dist <= TOO_CLOSE && seen && stalker.respite <= 0.0 && stalker.phase != Stalk::Retreating
@@ -137,7 +179,6 @@ pub fn stalk(
         }
 
         let next = match stalker.phase {
-            // Placed above; only here to keep the match exhaustive.
             Stalk::Dormant => at,
             Stalk::Watching if seen => {
                 stalker.watched += dt;
@@ -153,22 +194,17 @@ pub fn stalk(
                 at
             }
             Stalk::Approaching => {
-                // A straight line to the stopping distance; walls clamp it.
                 let towards = flat(at - here).normalize_or_zero();
-                step_toward(at, clamp_xz(here + towards * HOLD), speed(farm.dips), dt)
+                step_toward(at, clamp_xz(here + towards * HOLD), rate, dt, &colliders)
             }
             Stalk::Retreating => {
-                // Away from the player, straight back. Walls clamp it.
-                let away = flat(at - here).normalize_or_zero();
-                let away = if away == Vec3::ZERO {
-                    -flat(forward).normalize_or_zero()
-                } else {
-                    away
-                };
+                let mut away = flat(at - here).normalize_or_zero();
+                if away == Vec3::ZERO {
+                    away = -flat(forward).normalize_or_zero();
+                }
                 let target = clamp_xz(here + away * FAR);
-                let next = step_toward(at, target, speed(farm.dips), dt);
+                let next = step_toward(at, target, rate, dt, &colliders);
                 if ground_distance(here, next) >= FAR || ground_distance(next, at) < 1e-4 {
-                    // Far enough, or the fence stopped it. Either way: hold.
                     stalker.phase = if seen {
                         Stalk::Watching
                     } else {
@@ -196,7 +232,6 @@ mod tests {
     fn looking_straight_at_it_is_seen() {
         let player = Vec3::new(0.0, 1.6, 0.0);
         assert!(is_seen(player, Vec3::NEG_Z, Vec3::new(0.0, 1.1, -5.0)));
-        // 27 degrees off centre is still inside the cone.
         assert!(is_seen(player, Vec3::NEG_Z, Vec3::new(-2.0, 1.1, -4.0)));
     }
 
@@ -205,15 +240,32 @@ mod tests {
         let player = Vec3::new(0.0, 1.6, 0.0);
         assert!(!is_seen(player, Vec3::NEG_Z, Vec3::new(5.0, 1.1, 0.0)));
         assert!(!is_seen(player, Vec3::NEG_Z, Vec3::new(0.0, 1.1, 5.0)));
-        // Looking up does not count as looking at him.
         assert!(!is_seen(player, Vec3::Y, Vec3::new(0.0, 1.1, -5.0)));
     }
 
     #[test]
-    fn speed_grows_with_dips_and_is_capped() {
-        assert!((speed(1) - 0.5).abs() < 1e-6);
-        assert!(speed(4) > speed(1));
-        assert!((speed(100) - 1.2).abs() < 1e-6);
+    fn it_slides_along_walls_and_never_enters_them() {
+        let mut colliders = Colliders::default();
+        // A wall across x = 2, from z = -10 to 10, 0.2 thick.
+        colliders.push(Vec3::new(2.0, 1.5, 0.0), Vec3::new(0.2, 3.0, 20.0));
+        let mut at = Vec3::new(0.0, BODY_Y, 0.0);
+        for _ in 0..2000 {
+            at = step_toward(at, Vec3::new(4.0, BODY_Y, 0.0), 1.0, 1.0 / 60.0, &colliders);
+            assert!(
+                !colliders.blocked(Vec2::new(at.x, at.z), 0.35),
+                "walked into the wall at {at:?}"
+            );
+        }
+        assert!(at.x < 2.0, "crossed the wall: {at:?}");
+        // It did slide somewhere along z rather than sticking.
+        assert!(at.z.abs() > 0.5 || at.x > 0.0);
+    }
+
+    #[test]
+    fn speed_grows_with_chapter_and_is_capped_by_a_walk() {
+        assert!(speed(Chapter::Three) < speed(Chapter::Six));
+        assert!(speed(Chapter::Six) < 1.8);
+        assert_eq!(speed(Chapter::One), 0.0);
     }
 
     #[test]

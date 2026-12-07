@@ -8,7 +8,9 @@
 use bevy::{light::NotShadowCaster, prelude::*};
 
 use crate::MemoryState;
-use crate::memory::{Focus, MemoryKind, Reach};
+use crate::game::{Game, Mode};
+use crate::interact::{Act, Interactable};
+use crate::memory::MemoryKind;
 use crate::world::Bulb;
 
 /// Axis-aligned footprint on the ground plane. Used for walking into walls.
@@ -18,8 +20,22 @@ pub struct Aabb {
     pub max: Vec2,
 }
 
+impl Aabb {
+    fn overlaps(&self, p: Vec2, radius: f32) -> bool {
+        p.x > self.min.x - radius
+            && p.x < self.max.x + radius
+            && p.y > self.min.y - radius
+            && p.y < self.max.y + radius
+    }
+}
+
 #[derive(Resource, Default)]
-pub struct Colliders(pub Vec<Aabb>);
+pub struct Colliders {
+    walls: Vec<Aabb>,
+    /// A closed door blocks its doorway; an open one does not. Rebuilt every
+    /// frame from the swinging pivots so the mesh and the collider never drift.
+    doors: Vec<Aabb>,
+}
 
 impl Colliders {
     /// Only walls that stand up block the player; floors and roofs do not.
@@ -29,20 +45,23 @@ impl Colliders {
         }
         let half = Vec2::new(size.x, size.z) * 0.5;
         let at = Vec2::new(pos.x, pos.z);
-        self.0.push(Aabb {
+        self.walls.push(Aabb {
             min: at - half,
             max: at + half,
         });
     }
 
-    /// True when a body of `radius` centred on `p` overlaps any wall.
+    /// True when a body of `radius` centred on `p` overlaps any wall or door.
     pub fn blocked(&self, p: Vec2, radius: f32) -> bool {
-        self.0.iter().any(|wall| {
-            p.x > wall.min.x - radius
-                && p.x < wall.max.x + radius
-                && p.y > wall.min.y - radius
-                && p.y < wall.max.y + radius
-        })
+        self.walls
+            .iter()
+            .chain(&self.doors)
+            .any(|wall| wall.overlaps(p, radius))
+    }
+
+    /// Rebuild the door list from the pivots. Called after doors swing.
+    pub fn set_doors(&mut self, doors: Vec<Aabb>) {
+        self.doors = doors;
     }
 }
 
@@ -54,6 +73,18 @@ pub struct Photo;
 #[derive(Component)]
 pub struct Door {
     pub open: bool,
+    pub locked: bool,
+    pub kind: DoorKind,
+    /// Slab centre in the pivot's local space.
+    pub offset: Vec3,
+    /// Half width (across the door) and half thickness.
+    pub half: Vec2,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DoorKind {
+    House,
+    Stall,
 }
 
 /// Furniture that sits in a different place in a different memory.
@@ -192,10 +223,25 @@ pub fn build(
         .spawn((
             Transform::from_xyz(-1.3, 0.0, 12.0),
             Visibility::default(),
-            Door { open: true },
-            Focus::Door,
+            Door {
+                open: false,
+                locked: false,
+                kind: DoorKind::House,
+                offset: Vec3::new(1.3, 1.2, 0.0),
+                half: Vec2::new(1.3, 0.04),
+            },
         ))
         .id();
+    // The hinge is at the edge and below eye level; this invisible handle is
+    // what the crosshair actually reaches for.
+    commands.spawn((
+        Transform::from_xyz(0.0, 1.2, 12.1),
+        Visibility::Inherited,
+        Interactable {
+            act: Act::Door(DoorKind::House),
+            chapter: None,
+        },
+    ));
     let slab = commands
         .spawn((
             Mesh3d(cube.clone()),
@@ -250,7 +296,10 @@ pub fn build(
         Transform::from_xyz(-3.2, 1.65, 12.15),
         NotShadowCaster,
         Photo,
-        Focus::Photo,
+        Interactable {
+            act: Act::Photo,
+            chapter: None,
+        },
     ));
 
     // One warm lamp for the whole house.
@@ -287,39 +336,20 @@ pub fn spawn_point() -> Vec3 {
     Vec3::new(0.0, crate::EYE_HEIGHT, 16.3)
 }
 
-/// Photographs and doors answer `E` and taps.
-pub fn interact(
-    keys: Res<ButtonInput<KeyCode>>,
-    touch: Res<crate::touch::TouchAxes>,
-    reach: Res<Reach>,
-    mut story: ResMut<Story>,
-    mut doors: Query<&mut Door>,
-) {
-    if !(keys.just_pressed(KeyCode::KeyE) || touch.tap) {
-        return;
-    }
-    match reach.focus {
-        Some(Focus::Photo) if !story.photo_read => {
-            story.photo_read = true;
-            story.knock_t = 0.0;
-        }
-        Some(Focus::Door) => {
-            for mut door in &mut doors {
-                door.open = !door.open;
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Three knocks, a pause, three more. With no audio this is a light that
-/// answers from the barn, which is what the player can actually perceive.
+/// Three knocks, a pause, three more. The sound is in `audio`; this is the
+/// lamp over the barn door that answers, and it only answers in chapter one.
 pub fn knocks(
     time: Res<Time>,
+    game: Res<Game>,
     mut story: ResMut<Story>,
     mut lights: Query<&mut PointLight, With<KnockLight>>,
+    mut sfx: MessageWriter<crate::audio::Sfx>,
 ) {
-    if !story.photo_read || story.knocks >= 6 {
+    if game.mode != Mode::Playing
+        || game.chapter != crate::game::Chapter::One
+        || !story.photo_read
+        || story.knocks >= 6
+    {
         for mut light in &mut lights {
             light.intensity = 0.0;
         }
@@ -334,6 +364,10 @@ pub fn knocks(
     if story.knock_t >= gap {
         story.knock_t = 0.0;
         story.knocks += 1;
+        // Three knocks, a pause, three more: one cue at each group.
+        if story.knocks == 1 || story.knocks == 4 {
+            sfx.write(crate::audio::Sfx::Knock);
+        }
     }
     // Each knock is a short flash, not a held light.
     let flash = (story.knock_t / gap).clamp(0.0, 1.0);
@@ -357,6 +391,35 @@ pub fn swing(time: Res<Time>, mut doors: Query<(&mut Transform, &Door)>) {
     }
 }
 
+/// A closed door's footprint in world space. Only the y rotation matters.
+pub fn door_aabb(pivot: &Transform, door: &Door) -> Aabb {
+    let (yaw, _, _) = pivot.rotation.to_euler(EulerRot::YXZ);
+    let (sin, cos) = yaw.sin_cos();
+    let offset = Vec2::new(
+        door.offset.x * cos + door.offset.z * sin,
+        -door.offset.x * sin + door.offset.z * cos,
+    );
+    let centre = Vec2::new(pivot.translation.x, pivot.translation.z) + offset;
+    let half = Vec2::new(
+        door.half.x * cos.abs() + door.half.y * sin.abs(),
+        door.half.x * sin.abs() + door.half.y * cos.abs(),
+    );
+    Aabb {
+        min: centre - half,
+        max: centre + half,
+    }
+}
+
+/// Keep the door colliders equal to the slabs the player can see.
+pub fn sync_doors(mut colliders: ResMut<Colliders>, doors: Query<(&Transform, &Door)>) {
+    let closed = doors
+        .iter()
+        .filter(|(_, door)| !door.open)
+        .map(|(transform, door)| door_aabb(transform, door))
+        .collect();
+    colliders.set_doors(closed);
+}
+
 /// The photograph is the only thing that both moves and hides.
 type Photos<'w, 's> = Query<
     'w,
@@ -365,14 +428,14 @@ type Photos<'w, 's> = Query<
     (With<Photo>, Without<Furniture>),
 >;
 
-/// What the memory does to the house: the photo, the furniture, the door.
+/// What the memory does to the house: the photo and the furniture. Doors are
+/// the player's business now, so the chapter change leaves them alone.
 pub fn apply_house(
     state: Res<MemoryState>,
     farm: Res<crate::memory::FarmMemory>,
     story: Res<Story>,
     mut photos: Photos,
     mut furniture: Query<(&mut Transform, &Furniture), Without<Photo>>,
-    mut doors: Query<&mut Door>,
 ) {
     if !state.is_changed() && !farm.is_changed() && !story.is_changed() {
         return;
@@ -410,14 +473,6 @@ pub fn apply_house(
     for (mut transform, item) in &mut furniture {
         transform.translation = item.home + shift;
     }
-
-    // The house shuts itself in the deeper memories, and lets something in
-    // once the player has crossed the rift twice.
-    let shut = matches!(kind, MemoryKind::Forgotten)
-        || (matches!(kind, MemoryKind::Corrupted) && farm.dips < 2);
-    for mut door in &mut doors {
-        door.open = !shut;
-    }
 }
 
 /// Keep the player out of walls. Axis-separated so sliding along a wall works.
@@ -435,4 +490,48 @@ pub fn move_with_collision(transform: &mut Transform, step: Vec3, colliders: &Co
         transform.translation.z = next.y;
     }
     transform.translation.y = crate::EYE_HEIGHT;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn door(open: bool) -> Door {
+        Door {
+            open,
+            locked: false,
+            kind: DoorKind::House,
+            offset: Vec3::new(1.3, 1.2, 0.0),
+            half: Vec2::new(1.3, 0.04),
+        }
+    }
+
+    #[test]
+    fn a_closed_door_blocks_its_doorway() {
+        let mut colliders = Colliders::default();
+        let pivot = Transform::from_xyz(-1.3, 0.0, 12.0);
+        colliders.set_doors(vec![door_aabb(&pivot, &door(false))]);
+        // The gap in the farmhouse wall is x -1.3..1.3; the closed slab fills it.
+        assert!(colliders.blocked(Vec2::new(0.0, 12.0), 0.28));
+        assert!(colliders.blocked(Vec2::new(1.0, 12.0), 0.28));
+    }
+
+    #[test]
+    fn an_open_door_leaves_the_doorway_walkable() {
+        let mut colliders = Colliders::default();
+        // `swing` rotates the pivot to -1.45 rad; the slab then hangs inside.
+        let pivot =
+            Transform::from_xyz(-1.3, 0.0, 12.0).with_rotation(Quat::from_rotation_y(-1.45));
+        colliders.set_doors(vec![door_aabb(&pivot, &door(true))]);
+        assert!(!colliders.blocked(Vec2::new(0.5, 12.0), 0.28));
+    }
+
+    #[test]
+    fn walls_block_but_floors_do_not() {
+        let mut colliders = Colliders::default();
+        colliders.push(Vec3::new(0.0, 1.5, 3.0), Vec3::new(2.0, 3.0, 0.2));
+        colliders.push(Vec3::new(0.0, -0.05, 0.0), Vec3::new(20.0, 0.1, 20.0));
+        assert!(colliders.blocked(Vec2::new(0.0, 3.0), 0.2));
+        assert!(!colliders.blocked(Vec2::new(0.0, 8.0), 0.2));
+    }
 }

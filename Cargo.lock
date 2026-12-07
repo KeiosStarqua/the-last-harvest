@@ -318,7 +318,7 @@ dependencies = [
 
 [[package]]
 name = "asset_lab"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "harvest-engine",
  "image",
@@ -1134,7 +1134,6 @@ dependencies = [
  "bevy_math",
  "bevy_mesh",
  "bevy_pbr",
- "bevy_picking",
  "bevy_platform",
  "bevy_post_process",
  "bevy_ptr",
@@ -1919,10 +1918,8 @@ dependencies = [
  "bevy_a11y",
  "bevy_android",
  "bevy_app",
- "bevy_asset",
  "bevy_derive",
  "bevy_ecs",
- "bevy_image",
  "bevy_input",
  "bevy_input_focus",
  "bevy_log",
@@ -1931,12 +1928,10 @@ dependencies = [
  "bevy_reflect",
  "bevy_tasks",
  "bevy_window",
- "bytemuck",
  "js-sys",
  "tracing",
  "wasm-bindgen",
  "web-sys",
- "wgpu-types",
  "winit",
 ]
 
@@ -2943,7 +2938,7 @@ dependencies = [
 
 [[package]]
 name = "harvest-engine"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "hash32"
@@ -4958,10 +4953,13 @@ checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
 name = "the_last_harvest"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bevy",
  "harvest-engine",
+ "js-sys",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

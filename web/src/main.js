@@ -1,3 +1,4 @@
+import "./audio.js";
 import init from "../pkg/the_last_harvest.js";
 
 // The control hint only matters until the first touch or click.

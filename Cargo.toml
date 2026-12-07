@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/procedural", "crates/game", "tools/asset_lab"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT"
 
@@ -17,8 +17,10 @@ opt-level = 3
 # per-asset limit. Native keeps the normal release profile.
 [profile.web]
 inherits = "release"
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+debug = false
+incremental = false

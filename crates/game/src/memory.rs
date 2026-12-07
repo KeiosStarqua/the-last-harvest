@@ -5,18 +5,7 @@
 
 use bevy::prelude::*;
 
-use crate::touch::TouchAxes;
-use crate::world::{Crosshair, Fade};
-use crate::{MemoryState, Player};
-
-/// Anything the player can act on. One list keeps the crosshair honest: it
-/// warms up for whatever is in reach, not just for rifts.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Component)]
-pub enum Focus {
-    Rift,
-    Photo,
-    Door,
-}
+use crate::world::Fade;
 
 /// One remembered version of the farm, ordered from intact to almost gone.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -39,16 +28,6 @@ impl MemoryKind {
         Self::Corrupted,
         Self::Forgotten,
     ];
-
-    /// The rift goes one layer deeper every time, and back to the surface.
-    pub fn next(self) -> Self {
-        match self {
-            Self::Happy => Self::Distorted,
-            Self::Distorted => Self::Corrupted,
-            Self::Corrupted => Self::Forgotten,
-            Self::Forgotten => Self::Happy,
-        }
-    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -133,7 +112,8 @@ impl MemoryKind {
 /// What the farm remembers about the player. Survives every transition.
 #[derive(Resource, Default, Debug)]
 pub struct FarmMemory {
-    /// How many times he has stepped through the rift.
+    /// How far into the run the farm has been walked. Drives the cleared ring
+    /// around the barn door.
     pub dips: u32,
 }
 
@@ -144,19 +124,22 @@ impl FarmMemory {
     }
 }
 
-/// What the player is close enough to, and looking at.
-#[derive(Resource, Default)]
-pub struct Reach {
-    pub focus: Option<Focus>,
-}
-
-/// The walk through: black out, change memory, fade back in.
-#[derive(Resource, Default)]
+/// The walk through: black out, change chapter, fade back in.
+#[derive(Resource)]
 pub struct Passing {
     /// 0 = clear, 1 = fully black.
     pub fade: f32,
     /// A crossing is in progress.
     pub walking: bool,
+}
+
+impl Default for Passing {
+    fn default() -> Self {
+        Self {
+            fade: 0.0,
+            walking: false,
+        }
+    }
 }
 
 impl Passing {
@@ -165,108 +148,17 @@ impl Passing {
     }
 }
 
-const FADE_OUT: f32 = 0.45;
-const FADE_IN: f32 = 0.7;
-/// Reach for a rift, in metres, and how squarely it has to be looked at.
-const REACH: f32 = 2.8;
-const AIM: f32 = 0.75;
-
-pub fn sense(
-    player: Query<&Transform, With<Player>>,
-    targets: Query<(&Transform, &Focus)>,
-    mut reach: ResMut<Reach>,
-) {
-    let Ok(player) = player.single() else {
-        return;
-    };
-    let forward = player.rotation * Vec3::NEG_Z;
-    let mut best: Option<(f32, Focus)> = None;
-    for (transform, focus) in &targets {
-        let to = transform.translation - player.translation;
-        let distance = to.length();
-        if distance >= REACH || forward.dot(to.normalize_or_zero()) <= AIM {
-            continue;
-        }
-        if best.is_none_or(|(near, _)| distance < near) {
-            best = Some((distance, *focus));
-        }
-    }
-    reach.focus = best.map(|(_, focus)| focus);
-}
-
-pub fn interact(
-    keys: Res<ButtonInput<KeyCode>>,
-    touch: Res<TouchAxes>,
-    reach: Res<Reach>,
-    mut passing: ResMut<Passing>,
-) {
-    if reach.focus != Some(Focus::Rift) || passing.busy() {
-        return;
-    }
-    // E on a keyboard, a tap without dragging on a phone.
-    if keys.just_pressed(KeyCode::KeyE) || touch.tap {
-        passing.walking = true;
-        passing.fade = 0.001;
-    }
-}
-
-/// Advance the crossing, swap the memory at the darkest point, fade back.
-pub fn tick(
-    time: Res<Time>,
-    mut passing: ResMut<Passing>,
-    mut state: ResMut<MemoryState>,
-    mut farm: ResMut<FarmMemory>,
-    mut fade: Query<&mut Sprite, With<Fade>>,
-) {
-    if passing.walking {
-        passing.fade += time.delta_secs() / FADE_OUT;
-        if passing.fade >= 1.0 {
-            passing.fade = 1.0;
-            // Same seed, same farm, remembered differently.
-            state.kind = state.kind.next();
-            farm.dips += 1;
-            passing.walking = false;
-        }
-    } else if passing.fade > 0.0 {
-        passing.fade = (passing.fade - time.delta_secs() / FADE_IN).max(0.0);
-    }
-
+/// The fade sheet follows `Passing`, whoever changed it.
+pub fn fade(passing: Res<Passing>, mut sheet: Query<&mut Sprite, With<Fade>>) {
     let alpha = passing.fade.clamp(0.0, 1.0);
-    for mut sprite in &mut fade {
+    for mut sprite in &mut sheet {
         sprite.color = Color::BLACK.with_alpha(alpha);
-    }
-}
-
-/// The centre dot: dim when there is nothing to touch, warm when a rift is.
-pub fn crosshair(
-    reach: Res<Reach>,
-    mut dots: Query<(&mut Sprite, &mut Transform), With<Crosshair>>,
-) {
-    for (mut sprite, mut transform) in &mut dots {
-        let (colour, size) = if reach.focus.is_some() {
-            (Color::srgb(0.95, 0.75, 1.0), 7.0)
-        } else {
-            (Color::srgba(0.55, 0.52, 0.46, 0.55), 4.0)
-        };
-        sprite.color = colour;
-        sprite.custom_size = Some(Vec2::splat(size));
-        // The dot belongs to the 2D layer; keep it pinned at the screen centre.
-        transform.translation = Vec3::new(0.0, 0.0, 6.0);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_rift_comes_back_around() {
-        let mut kind = MemoryKind::Happy;
-        for _ in 0..MemoryKind::ALL.len() {
-            kind = kind.next();
-        }
-        assert_eq!(kind, MemoryKind::Happy);
-    }
 
     #[test]
     fn every_layer_is_darker_and_holds_less() {
@@ -292,5 +184,16 @@ mod tests {
         for kind in MemoryKind::ALL {
             assert_eq!(MemoryKind::from_name(kind.name()), Some(kind));
         }
+    }
+
+    #[test]
+    fn a_fade_in_progress_blocks_interaction() {
+        let mut passing = Passing::default();
+        assert!(!passing.busy());
+        passing.fade = 0.2;
+        assert!(passing.busy());
+        passing.fade = 0.0;
+        passing.walking = true;
+        assert!(passing.busy());
     }
 }

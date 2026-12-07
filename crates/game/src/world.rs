@@ -3,6 +3,7 @@
 use bevy::{
     asset::RenderAssetUsages,
     camera::{RenderTarget, ScalingMode},
+    color::LinearRgba,
     image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
     math::Affine2,
     pbr::{DistanceFog, FogFalloff},
@@ -13,8 +14,11 @@ use harvest_engine::{PixelImage, TextureKind};
 
 use bevy::light::NotShadowCaster;
 
+use crate::content;
+use crate::game::Game;
 use crate::house::{Colliders, HouseMaterials};
-use crate::memory::{FarmMemory, Focus, MemoryKind};
+use crate::interact::{Act, Interactable};
+use crate::memory::{FarmMemory, MemoryKind};
 use crate::rift::RiftMaterial;
 use crate::{MemoryState, Player, RENDER, WINDOW};
 
@@ -35,6 +39,14 @@ pub struct Watcher;
 /// The low-res frame, blown up to the window.
 #[derive(Component)]
 pub struct Upscale;
+
+/// The one rift mesh; `content::apply` moves it to the current chapter.
+#[derive(Component)]
+pub struct RiftVisual;
+
+/// A small light that follows the player once the chapters go dark.
+#[derive(Component)]
+pub struct Lantern;
 
 /// The black sheet used while crossing between memories.
 #[derive(Component)]
@@ -136,6 +148,36 @@ fn image_of(pixels: &PixelImage, images: &mut Assets<Image>) -> Handle<Image> {
     images.add(image)
 }
 
+/// One upright box and the wall the player cannot walk through. Floors and
+/// lintels (under 1 m tall) get a mesh but no collider.
+pub fn spawn_wall(
+    commands: &mut Commands,
+    cube: &Handle<Mesh>,
+    material: &Handle<StandardMaterial>,
+    colliders: &mut Colliders,
+    pos: Vec3,
+    size: Vec3,
+) {
+    commands.spawn((
+        Mesh3d(cube.clone()),
+        MeshMaterial3d(material.clone()),
+        Transform::from_translation(pos).with_scale(size),
+    ));
+    colliders.push(pos, size);
+}
+
+fn glow_material(
+    materials: &mut Assets<StandardMaterial>,
+    rgb: [f32; 3],
+) -> Handle<StandardMaterial> {
+    materials.add(StandardMaterial {
+        base_color: Color::srgb(rgb[0], rgb[1], rgb[2]),
+        emissive: LinearRgba::rgb(rgb[0] * 1.6, rgb[1] * 1.6, rgb[2] * 1.6),
+        perceptual_roughness: 0.6,
+        ..default()
+    })
+}
+
 fn standard_material(
     kind: TextureKind,
     state: &MemoryState,
@@ -172,6 +214,7 @@ fn sprite_material(
 
 pub fn setup_scene(
     mut commands: Commands,
+    game: Res<Game>,
     state: Res<MemoryState>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -223,7 +266,7 @@ pub fn setup_scene(
     let yaw: f32 = std::env::var("HARVEST_YAW")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(0.0);
+        .unwrap_or(game.chapter.yaw());
 
     commands.spawn((
         Camera3d::default(),
@@ -241,8 +284,7 @@ pub fn setup_scene(
             },
             ..default()
         },
-        Transform::from_translation(crate::house::spawn_point())
-            .with_rotation(Quat::from_rotation_y(yaw)),
+        Transform::from_translation(game.chapter.spawn()).with_rotation(Quat::from_rotation_y(yaw)),
         Player,
     ));
 
@@ -331,18 +373,13 @@ pub fn setup_scene(
     let mut colliders = Colliders::default();
     let mut wall =
         |commands: &mut Commands, pos: Vec3, size: Vec3, mat: &Handle<StandardMaterial>| {
-            commands.spawn((
-                Mesh3d(cube.clone()),
-                MeshMaterial3d(mat.clone()),
-                Transform::from_translation(pos).with_scale(size),
-            ));
-            colliders.push(pos, size);
+            spawn_wall(commands, &cube, mat, &mut colliders, pos, size);
         };
 
     wall(
         &mut commands,
         Vec3::new(0.0, -0.1, 0.0),
-        Vec3::new(34.0, 0.2, 34.0),
+        Vec3::new(70.0, 0.2, 70.0),
         &dirt,
     );
     wall(
@@ -398,12 +435,23 @@ pub fn setup_scene(
         wall(&mut commands, pos, size, &grass);
     }
 
-    // The rift: a tear in the north wall, not lit, it emits.
+    // The rift: a tear in a wall, not lit, it emits. `content::apply` moves it
+    // to the current chapter's wall.
+    let (rift_pos, rift_yaw) = game
+        .chapter
+        .rift()
+        .unwrap_or((Vec3::new(0.0, -50.0, 0.0), 0.0));
     commands.spawn((
         Mesh3d(cube.clone()),
         MeshMaterial3d(rift),
-        Transform::from_xyz(-1.5, 1.4, -5.86).with_scale(Vec3::new(1.0, 2.2, 0.05)),
-        Focus::Rift,
+        Transform::from_translation(rift_pos)
+            .with_rotation(Quat::from_rotation_y(rift_yaw))
+            .with_scale(Vec3::new(1.0, 2.2, 0.05)),
+        Interactable {
+            act: Act::Rift,
+            chapter: None,
+        },
+        RiftVisual,
     ));
 
     crate::house::build(
@@ -415,10 +463,39 @@ pub fn setup_scene(
             stone: stone.clone(),
             dirt: dirt.clone(),
             cloth: grass.clone(),
-            photo,
+            photo: photo.clone(),
         },
     );
+
+    // Chapter-only architecture, pickups and altars. Built once; `content`
+    // flips visibility and moves the rift.
+    let glow = [
+        glow_material(&mut materials, [0.9, 0.45, 0.2]),
+        glow_material(&mut materials, [0.95, 0.8, 0.4]),
+        glow_material(&mut materials, [0.65, 0.45, 0.9]),
+        glow_material(&mut materials, [0.95, 0.25, 0.25]),
+    ];
+    let content_mats = content::Mats {
+        wood: wood.clone(),
+        stone: stone.clone(),
+        paper: photo,
+        glow,
+    };
+    content::build_architecture(&mut commands, &mut meshes, &mut colliders, &content_mats);
+    content::build(&mut commands, &mut meshes, &content_mats);
     commands.insert_resource(colliders);
+
+    // Once the chapters go dark the player needs their own light.
+    commands.spawn((
+        PointLight {
+            color: Color::srgb(1.0, 0.82, 0.55),
+            intensity: 0.0,
+            range: 11.0,
+            ..default()
+        },
+        Transform::default(),
+        Lantern,
+    ));
 
     // Cornfield outside, in rows, skipping the barn and its clearing.
     let quad = meshes.add(Rectangle::new(1.1, 2.4));
@@ -476,6 +553,21 @@ pub fn setup_scene(
     ));
 }
 
+/// The lantern is carried, not placed: it follows the eye once chapter four
+/// takes the light away.
+pub fn follow_lantern(
+    game: Res<Game>,
+    player: Query<&Transform, (With<Player>, Without<Lantern>)>,
+    mut lanterns: Query<(&mut Transform, &mut PointLight), With<Lantern>>,
+) {
+    let on = game.mode == crate::game::Mode::Playing && game.chapter.index() >= 4;
+    let eye = player.single().map(|t| t.translation).unwrap_or_default();
+    for (mut transform, mut light) in &mut lanterns {
+        transform.translation = eye;
+        light.intensity = if on { 70_000.0 } else { 0.0 };
+    }
+}
+
 /// Everything that changes when the memory does: air, sun, what the field still
 /// holds, and how close he is allowed to stand.
 #[allow(clippy::too_many_arguments)]
@@ -493,7 +585,13 @@ pub fn apply_memory(
     }
     let kind = state.kind;
 
-    let (fog_colour, start, end) = kind.fog();
+    let (fog_colour, mut start, mut end) = kind.fog();
+    // The root cellar is the one forgotten room the player has to navigate;
+    // without a little more reach the walls swallow the roots completely.
+    if kind == MemoryKind::Forgotten {
+        start = 3.0;
+        end = 45.0;
+    }
     for mut fog in &mut fog {
         fog.color = fog_colour;
         fog.falloff = FogFalloff::Linear { start, end };

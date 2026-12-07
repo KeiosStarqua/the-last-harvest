@@ -7,7 +7,7 @@
 # GitHub.
 #
 #   ./scripts/deploy.sh            # newest release
-#   ./scripts/deploy.sh v0.2.0     # rollback to an older version
+#   ./scripts/deploy.sh v0.3.0     # rollback to an older version
 #   ./scripts/deploy.sh --dry-run  # download and check, do not publish
 #
 # Needs `gh` (logged in) and Wrangler (`cd web && npm ci`, `wrangler login`).
@@ -15,7 +15,7 @@ set -euo pipefail
 
 usage() {
     echo "usage: $0 [tag] [--dry-run]"
-    echo "       tag defaults to the latest release; version tags are v0.2.0"
+    echo "       tag defaults to the latest release; version tags are vX.Y.Z"
 }
 
 repo="KeiosStarqua/the-last-harvest"

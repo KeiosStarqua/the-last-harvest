@@ -6,6 +6,7 @@
 use bevy::prelude::*;
 
 use crate::Player;
+use crate::game::{Game, Mode};
 use crate::world::Harvester;
 
 #[derive(Default, PartialEq, Eq, Clone, Copy, Debug)]
@@ -46,10 +47,21 @@ impl Default for Horror {
 pub fn tick(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    game: Res<Game>,
     mut horror: ResMut<Horror>,
     player: Query<&Transform, With<Player>>,
     mut harvester: Query<&mut Transform, (With<Harvester>, Without<Player>)>,
 ) {
+    // The scripted apparition belongs to the open-air chapters. Deeper in,
+    // the stalking Harvester is the scare.
+    if game.mode != Mode::Playing || game.chapter.index() > 3 {
+        horror.light_scale = 1.0;
+        horror.rim = 0.0;
+        for mut transform in &mut harvester {
+            transform.translation = Vec3::new(0.0, -50.0, 0.0);
+        }
+        return;
+    }
     let dt = time.delta_secs();
     horror.elapsed += dt;
     if keys.just_pressed(KeyCode::KeyH) && horror.phase == Phase::Waiting {
