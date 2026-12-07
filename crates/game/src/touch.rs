@@ -15,15 +15,21 @@ pub struct TouchAxes {
     pub walk: Vec2,
     /// Look delta in canvas pixels.
     pub look: Vec2,
+    /// A finger is down, so emulated mouse motion must be ignored.
+    pub active: bool,
 }
 
 pub fn read_touches(touches: Res<Touches>, window: Query<&Window>, mut axes: ResMut<TouchAxes>) {
     axes.walk = Vec2::ZERO;
     axes.look = Vec2::ZERO;
+    axes.active = touches.iter().next().is_some();
     let Ok(window) = window.single() else {
         return;
     };
-    let split = window.width() * 0.5;
+    // Touch positions arrive in CSS pixels, not in the window's logical units
+    // (winit divides the canvas size by the device pixel ratio but not touches),
+    // so the split has to be measured in physical pixels.
+    let split = window.physical_width() as f32 * 0.5;
 
     for touch in touches.iter() {
         if touch.start_position().x < split {

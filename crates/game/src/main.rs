@@ -154,8 +154,9 @@ fn look(
     // button is held, so dragging is the fallback.
     let locked = cursors.iter().any(|c| c.grab_mode != CursorGrabMode::None);
     let mut delta = touch.look;
+    // A touch also produces emulated mouse motion; counting both doubles the turn.
     for ev in motion.read() {
-        if locked || mouse.pressed(MouseButton::Left) {
+        if !touch.active && (locked || mouse.pressed(MouseButton::Left)) {
             delta += ev.delta;
         }
     }

@@ -39,7 +39,9 @@
         left: 0;
         right: 0;
         text-align: center;
-        font: 14px/1.5 ui-monospace, monospace;
+        font:
+          14px/1.5 ui-monospace,
+          monospace;
         color: #8d8270;
         pointer-events: none;
       }
@@ -54,6 +56,26 @@
         letter-spacing: 0.12em;
         opacity: 0.7;
       }
+      /* The farm is authored 16:9 and a phone held upright letterboxes it to a
+         band, so ask for the turn instead of shrinking the picture. */
+      #rotate {
+        display: none;
+      }
+      @media (orientation: portrait) and (pointer: coarse) {
+        #rotate {
+          position: fixed;
+          inset: 0;
+          z-index: 2;
+          display: grid;
+          place-items: center;
+          background: #000;
+          font:
+            13px/1.6 ui-monospace,
+            monospace;
+          letter-spacing: 0.3em;
+          color: #8d8270;
+        }
+      }
       @media (pointer: fine) {
         #hint {
           display: none;
@@ -64,6 +86,7 @@
   <body>
     <div id="boot">THE LAST HARVEST</div>
     <div id="hint">left thumb walks · right thumb looks</div>
+    <div id="rotate">rotate your device</div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

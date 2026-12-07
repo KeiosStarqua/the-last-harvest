@@ -95,3 +95,10 @@ chính giảm còn 0.3, rim light bật. Kết thúc: corruption nhảy lên 0.5
   park nó ngoài thế giới (y = -50) và chỉ di chuyển.
 - Asset path của Bevy lấy theo `CARGO_MANIFEST_DIR` khi chạy bằng `cargo run`, nhưng lấy
   theo thư mục binary khi chạy trực tiếp → bản phát hành phải có `assets/` cạnh binary.
+- Touch trên web đến dưới dạng **CSS px** còn `Window::width()` là logical (CSS /
+  devicePixelRatio). Chia nửa màn hình phải dùng `physical_width()`, nếu không trên máy
+  DPR 3 thì cả màn hình rơi vào nửa "nhìn" và người chơi chỉ xoay được đầu.
+- Chrome sinh thêm mouse event giả cho mỗi cú chạm; nếu vừa cộng `MouseMotion` vừa cộng
+  delta touch thì tốc độ xoay gấp đôi → bỏ qua mouse khi `TouchAxes::active`.
+- Điện thoại dọc: canvas backing không co theo chiều dọc, game nằm trong một dải 16:9 →
+  `#rotate` trong `web/index.html` che và yêu cầu xoay máy thay vì phóng méo hình.

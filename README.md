@@ -13,7 +13,8 @@ cargo test --workspace             # deterministic, tiling, alpha, corruption
 ```
 
 Điều khiển: `WASD` đi, chuột nhìn, `Shift` chạy, `R` bóp méo ký ức, `H` gọi thứ trong
-nhà kho, `Esc` thoát.
+nhà kho, `Esc` thoát. Trên điện thoại: ngón cái trái là cần điều khiển (kéo lên để
+tiến), ngón cái phải để ngoảnh đầu; máy phải nằm ngang.
 
 | Biến môi trường | Tác dụng |
 |---|---|
