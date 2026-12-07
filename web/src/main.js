@@ -16,5 +16,13 @@ const build = await fetch("./build.json")
   .then((r) => (r.ok ? r.json() : null))
   .catch(() => null);
 
-// Bevy appends its own canvas; drop the title card once it exists.
-init(build?.wasm).then(() => document.getElementById("boot")?.remove());
+// Bevy appends its own canvas; drop the title card once it exists. A failed
+// stream (the Worker returns 502) leaves a message instead of a blank page.
+init(build?.wasm).then(
+  () => document.getElementById("boot")?.remove(),
+  (e) => {
+    const boot = document.getElementById("boot");
+    if (boot) boot.textContent = "could not load the game";
+    console.error(e);
+  },
+);
