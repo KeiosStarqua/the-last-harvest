@@ -34,6 +34,56 @@ pub struct WorldMaterials {
     rift: Handle<RiftMaterial>,
 }
 
+/// The low-resolution frame. Its height follows the window's aspect, so a phone
+/// in portrait renders a tall 320-px-wide image instead of a stretched 16:9 one.
+#[derive(Resource)]
+pub struct LowRes {
+    pub target: Handle<Image>,
+    pub size: UVec2,
+}
+
+/// Keep the render target's aspect equal to the window's.
+pub fn fit_render_target(
+    window: Query<&Window>,
+    mut low: ResMut<LowRes>,
+    mut images: ResMut<Assets<Image>>,
+    mut cameras: Query<&mut RenderTarget, With<Camera3d>>,
+    mut sprites: Query<&mut Sprite>,
+) {
+    let Ok(window) = window.single() else {
+        return;
+    };
+    let (w, h) = (window.width(), window.height());
+    if w < 1.0 || h < 1.0 {
+        return;
+    }
+    // Quantise to 8 px so dragging a window edge does not rebuild the texture
+    // on every frame, and keep absurd aspects bounded.
+    let height = (RENDER.0 as f32 * h / w / 8.0).round().clamp(1.0, 120.0) * 8.0;
+    let want = UVec2::new(RENDER.0, height as u32);
+    if want == low.size {
+        return;
+    }
+
+    let old = std::mem::replace(
+        &mut low.target,
+        images.add({
+            let mut image =
+                Image::new_target_texture(want.x, want.y, TextureFormat::Bgra8UnormSrgb, None);
+            image.sampler = ImageSampler::nearest();
+            image
+        }),
+    );
+    low.size = want;
+    images.remove(&old);
+    for mut target in &mut cameras {
+        *target = RenderTarget::Image(low.target.clone().into());
+    }
+    for mut sprite in &mut sprites {
+        sprite.image = low.target.clone();
+    }
+}
+
 pub fn pixels(kind: TextureKind, state: &MemoryState) -> PixelImage {
     kind.generate(state.seed, &state.context())
 }
@@ -126,6 +176,10 @@ pub fn setup_scene(
         Image::new_target_texture(RENDER.0, RENDER.1, TextureFormat::Bgra8UnormSrgb, None);
     target.sampler = ImageSampler::nearest();
     let target = images.add(target);
+    commands.insert_resource(LowRes {
+        target: target.clone(),
+        size: UVec2::new(RENDER.0, RENDER.1),
+    });
     #[cfg(not(target_arch = "wasm32"))]
     if let Ok(path) = std::env::var("HARVEST_SHOT") {
         commands.insert_resource(crate::Shot {

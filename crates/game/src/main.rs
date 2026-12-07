@@ -6,6 +6,7 @@
 
 mod horror;
 mod rift;
+mod touch;
 mod world;
 
 use bevy::prelude::*;
@@ -96,15 +97,18 @@ fn main() {
             resolution: 32,
         })
         .init_resource::<Horror>()
+        .init_resource::<touch::TouchAxes>()
         .add_systems(Startup, (world::setup_scene, grab_cursor).chain())
         .add_systems(
             Update,
             (
+                touch::read_touches,
                 look,
                 lock_on_click,
                 walk,
                 toggle_corruption,
                 world::rebuild,
+                world::fit_render_target,
                 flicker,
                 horror::tick,
                 horror::billboard,
@@ -143,17 +147,17 @@ fn look(
     mut motion: MessageReader<MouseMotion>,
     cursors: Query<&CursorOptions>,
     mouse: Res<ButtonInput<MouseButton>>,
+    touch: Res<touch::TouchAxes>,
     mut player: Query<&mut Transform, With<Player>>,
 ) {
     // Without a granted pointer lock the browser only reports motion while a
     // button is held, so dragging is the fallback.
     let locked = cursors.iter().any(|c| c.grab_mode != CursorGrabMode::None);
-    if !locked && !mouse.pressed(MouseButton::Left) {
-        return;
-    }
-    let mut delta = Vec2::ZERO;
+    let mut delta = touch.look;
     for ev in motion.read() {
-        delta += ev.delta;
+        if locked || mouse.pressed(MouseButton::Left) {
+            delta += ev.delta;
+        }
     }
     if delta == Vec2::ZERO {
         return;
@@ -170,6 +174,7 @@ fn look(
 fn walk(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
+    touch: Res<touch::TouchAxes>,
     mut player: Query<&mut Transform, With<Player>>,
 ) {
     let Ok(mut transform) = player.single_mut() else {
@@ -188,6 +193,7 @@ fn walk(
     if keys.pressed(KeyCode::KeyD) {
         input.x += 1.0;
     }
+    input += touch.walk;
     if input == Vec2::ZERO {
         return;
     }
@@ -200,7 +206,10 @@ fn walk(
     let (yaw, _, _) = transform.rotation.to_euler(EulerRot::YXZ);
     let forward = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
     let right = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
-    let step = (forward * input.y + right * input.x).normalize() * speed * time.delta_secs();
+    let step = (forward * input.y + right * input.x).normalize()
+        * input.length().min(1.0)
+        * speed
+        * time.delta_secs();
 
     let t = &mut transform.translation;
     t.x = (t.x + step.x).clamp(-BOUNDS, BOUNDS);
