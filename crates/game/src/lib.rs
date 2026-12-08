@@ -173,6 +173,8 @@ pub fn run() {
         .add_message::<audio::Sfx>()
         .add_message::<audio::SetBed>()
         .add_systems(Startup, (setup_scene, grab_cursor).chain())
+        // Last, so the swap lands before the first frame is extracted.
+        .add_systems(Last, uncompress_sprite_quad)
         .add_systems(
             Update,
             (
@@ -287,6 +289,33 @@ fn boot_ready() {
 fn boot_ready() {}
 
 // ------------------------------------------------------------------- systems
+
+/// Bevy 0.20 draws every sprite through one shared `compressed_mesh` quad. On
+/// Adreno/ANGLE WebGL2 that quad renders each sprite as a single flat colour:
+/// font glyphs become solid boxes and the upscaled world goes black. Put the
+/// uncompressed rectangle sprites used before 0.20 back in its place.
+/// https://github.com/bevyengine/bevy/issues/26244
+fn uncompress_sprite_quad(
+    mut done: Local<bool>,
+    sprites: Query<&Mesh2d, With<Sprite>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    if *done {
+        return;
+    }
+    // The sprite plugin builds its quad in PostUpdate of the first frame.
+    let Some(quad) = sprites.iter().next() else {
+        return;
+    };
+    let Some(mut mesh) = meshes.get_mut(&quad.0) else {
+        return;
+    };
+    *mesh = Rectangle::from_size(Vec2::ONE)
+        .mesh()
+        .build()
+        .with_removed_attribute(Mesh::ATTRIBUTE_NORMAL);
+    *done = true;
+}
 
 fn grab_cursor(mut cursors: Query<&mut CursorOptions>) {
     // Browsers refuse pointer lock before a user gesture, so on web the grab

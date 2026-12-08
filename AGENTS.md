@@ -46,6 +46,10 @@ The Last Harvest — Bevy 0.20 + Rust, first-person pixel horror.
 - `shadow_maps_enabled`, not `shadows_enabled`.
 - Sprites use `AlphaMode::Mask(0.5)` + `cull_mode: None` + `unlit`; the corruption pass
   must keep alpha or cut-outs become solid rectangles.
+- Bevy 0.20 draws every sprite through one shared `compressed_mesh` quad. On Adreno/ANGLE
+  WebGL2 that renders each sprite as a flat colour (HUD glyphs become solid boxes, the
+  render-target sprite black). `lib.rs::uncompress_sprite_quad` swaps the quad back; do
+  not remove it (bevy#26244).
 - Never spawn a prop with `Visibility::Hidden` and flip it later; park it outside the
   world (`y = -50`) and move it.
 - The upscale sprite needs the 2D camera pinned with

@@ -278,6 +278,10 @@ build. `wasm-opt -Oz` chạy trong `npm run wasm` sau `wasm-bindgen`. Profile `w
 - `RenderTarget::Image` nhận `ImageRenderTarget` (dùng `.into()` từ handle).
 - `MouseMotion` đọc bằng `MessageReader`, không phải `EventReader`.
 - `DirectionalLight`/`PointLight` dùng `shadow_maps_enabled`, không phải `shadows_enabled`.
+- Sprite của Bevy 0.20 vẽ qua **một quad dùng chung đã nén**; trên Adreno/ANGLE
+  WebGL2 (điện thoại Android) quad đó vẽ mỗi sprite thành một khối màu duy nhất, nên chữ
+  HUD thành ô vuông và ảnh render target thành đen. `lib.rs::uncompress_sprite_quad` thay
+  quad bằng hình chữ nhật không nén ngay trước frame đầu (bevy#26244).
 - Bevy default features kéo theo `bevy_audio` (alsa) và `bevy_gilrs` (udev); cả hai không
   có trong container này nên feature list được chọn tay trong `crates/game/Cargo.toml`.
   `bevy_text` cũng không bật: HUD tự vẽ font.
