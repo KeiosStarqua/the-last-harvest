@@ -225,13 +225,18 @@ items: 0` cùng `endings`, về title — run kết thúc, thành tích ở lạ
 đếm byte cho thanh tiến trình trong `#boot`, rồi đưa `Response` đó cho `init`. Nếu không có
 `build.json` (vite dev) thì `init` tự lấy wasm Vite phát ra cạnh module. Màn hình chờ chỉ
 tan khi Rust gọi `window.harvestBoot.done()` ở cuối `setup_scene` — wasm đã compile và nông
-trại đã sinh xong — nên không còn khoảng đen giữa tải và frame đầu. Worker `web/src/worker.js`
-chỉ phục vụ `/game.wasm`: kiểm tra `tag`/`sha` bằng regex, stream từ GitHub Release, ép
-`content-type: application/wasm`, xoá `content-disposition`, cache theo URL (đã chứa sha).
-Lỗi upstream trả 502 và không cache.
+trại đã sinh xong — nên không còn khoảng đen giữa tải và frame đầu. Worker
+`web/src/worker.js` là gateway phục vụ **cả** trang: nó đọc `manifest.json` của một release
+(`.../releases/latest/download/manifest.json`, cache 60 s), trả `index.html` kèm cookie ghim
+version, rồi phục vụ mọi asset — JS glue, shader, wasm — từ đúng release đó, cache vĩnh viễn
+theo tag. Nhờ vậy wasm và glue không bao giờ lẫn build; `?v=vX.Y.Z` ghim một request về
+version cũ để rollback. `/game.wasm` vẫn kiểm `tag`/`sha`, ép `content-type:
+application/wasm`, xoá `content-disposition` và stream thẳng từ release, không buffer. Lỗi
+upstream: manifest cũ đã cache vẫn được dùng, release thiếu `index.html`/`game.wasm` trả
+502 chứ không trả trang nửa vời; không cache lỗi.
 
-Vì vậy `dist` **không được** chứa wasm; CI kiểm tra điều đó và in kích thước wasm mỗi
-build. `wasm-opt -Oz` chạy trong `npm run wasm` sau `wasm-bindgen`. Profile `web` trong
+Vì vậy `dist` **không được** chứa wasm khi Vite build; CI kiểm tra điều đó và in kích thước
+wasm mỗi build, rồi publish từng file thành release asset (`/` trong path đổi thành `__`). `wasm-opt -Oz` chạy trong `npm run wasm` sau `wasm-bindgen`. Profile `web` trong
 `Cargo.toml` là `opt-level = "z"`, `lto = "fat"`, `codegen-units = 1`, `strip = "symbols"`,
 `panic = "abort"`.
 
