@@ -29,6 +29,15 @@ The Last Harvest — Bevy 0.20 + Rust, first-person pixel horror.
   `cargo test -p <crate>` while editing are fine; the full suite is CI's job.
 - **Verify behaviour on CI.** `cargo test --workspace` must pass there; keep determinism
   and corruption tests green.
+- **Releases are immutable and versioned by commits.** CI derives the next SemVer from
+  Conventional Commits since the last release tag (`scripts/next-version.sh`), builds, and
+  publishes a release whose assets the Worker serves. Never overwrite a published tag and
+  never bump the version by hand: a docs commit is a patch release, `feat:` a minor,
+  `feat!:` a major. Write commit subjects accordingly.
+- **The Worker is a release gateway, deployed only when `worker.js` changes.**
+  `scripts/deploy.sh` checks the newest release's `manifest.json` and deploys the Worker;
+  publishing a release is what ships a game build. Routes stay pinned to one release by
+  cookie, `?v=vX.Y.Z` pins a session to another.
 - **Cloudflare goes through the `cf` CLI**, not Wrangler: `cf auth whoami`, `cf workers
   list`, `cf docs search "…"`, `cf cli search "…"`. It is already logged in on this
   machine, so never ask for a Wrangler login to check or purge anything.

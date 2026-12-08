@@ -3,8 +3,7 @@
   "name": "the-last-harvest",
   "account_id": "6f0e8a84fd27c1b729460e099c94db00",
   "compatibility_date": "2026-12-07",
-  "main": "src/worker.js",
-  "assets": {
-    "directory": "./dist"
-  }
+  // No assets binding: the Worker serves the whole game from the release
+  // manifest, so nothing static is uploaded with the Worker.
+  "main": "src/worker.js"
 }

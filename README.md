@@ -134,44 +134,43 @@ Live: https://the-last-harvest.khoi0941.workers.dev
 
 ### Deploy pipeline
 
-GitHub Actions chỉ test, build và phát hành artifact. Máy cá nhân tải artifact về và
-deploy bằng Wrangler — không compile WASM, không cần credential Cloudflare trong GitHub,
-không dùng Cloudflare Workers Builds, không dùng R2:
+Push lên `main` là đủ. CI tự tính version từ Conventional Commits, build, rồi publish một
+release **bất biến**; Worker đọc release mới nhất lúc chạy, nên không phải deploy lại
+Cloudflare khi chỉ đổi game — không cần credential Cloudflare trong GitHub, không dùng
+Cloudflare Workers Builds, không dùng R2:
 
 ```
-push main
+push main  ── commit `feat:`/`fix:`/`feat!:` quyết định version kế tiếp
   └─ GitHub Actions: cargo fmt/clippy/test → wasm-bindgen → wasm-opt → vite build
-       └─ release `v<version>` (từ `[workspace.package]`)
-            ├─ asset `the_last_harvest_bg.wasm`   (Worker stream về)
-            └─ asset `web-dist.tar.gz`            (không chứa wasm)
-
-laptop
-  └─ ./scripts/deploy.sh [tag]
-       ├─ `gh release download` (mặc định: release mới nhất)
-       ├─ kiểm tra tarball trước khi giải nén (không có đường dẫn tuyệt đối/`..`)
-       ├─ kiểm tra index.html, .js, build.json, và không có wasm trong dist
-       └─ `npx wrangler deploy`  ──▶  Cloudflare Workers
+       ├─ scripts/next-version.sh        version từ commits sau release trước
+       ├─ scripts/release-manifest.sh    manifest.json (path → asset, mime, sha256)
+       └─ release `v<version>`            draft → upload đủ file → publish
+            ├─ index.html, build.json, assets/**.js|.wesl, game.wasm ...
+            └─ manifest.json              Worker dùng để phục vụ đúng bản
 
 trình duyệt
-  └─ /game.wasm?tag=v0.3.0&sha=<commit>
-       └─ Worker stream asset từ GitHub Release, cache ở edge theo sha
+  └─ /                    Worker đọc manifest mới nhất (cache 60 s), trả index.html
+                          + cookie ghim version cho các request sau
+  └─ /assets/...          đúng release trong cookie: không trộn wasm với glue
+  └─ /game.wasm?tag=..&sha=..
+                          stream 20 MB từ release, cache theo tag + sha
 ```
 
-WASM không nằm trong static assets khi deploy: Cloudflare chặn file asset > 25 MiB, nên
-Worker (`web/src/worker.js`) stream nó từ release thay vào đó. CI in kích thước wasm mỗi
-build và **fail nếu `dist` có file `.wasm`**; bản thân wasm được build bằng profile `web`
-(`opt-level = "z"`, `lto = "fat"`, `strip = "symbols"`, `panic = "abort"`) rồi `wasm-opt -Oz`.
-`build.json` do CI ghi vào `dist` mang `tag` (tên release) và `sha` (commit) — page đọc lúc
-boot, tự tải wasm để đếm byte cho thanh tiến trình rồi mới gọi `init`; màn hình chờ giữ
-tới khi Rust báo world đã sinh xong. Cache key của Worker chứa `sha` vì tag có thể bị build
-lại, còn SemVer thì không đổi.
+Mỗi release là bất biến: tag đã publish thì CI **fail** nếu build lại cùng version (chỉ
+draft dở dang của lần chạy lỗi mới bị xoá). Vì vậy lịch sử release luôn khớp với đúng một
+commit; version không tăng tay, không tạo tag tay.
 
-Version nằm ở `[workspace.package] version` trong `Cargo.toml`; release mang đúng số đó
-(`v0.3.0`, SemVer), không mang hash commit. Push không đổi version chỉ thay asset của
-release hiện tại, nên tag vẫn là một mốc phiên bản chứ không phải một build. Muốn cắt
-release mới: tăng version rồi push; commit đang build được ghi trong notes của release.
+`scripts/next-version.sh` đọc commit subject từ release trước: `feat!:`/`!:` hoặc
+`BREAKING CHANGE` → major, `feat:` → minor, còn lại (kể cả `docs:`, `chore:`) → patch.
+Version đó được ghi vào `Cargo.toml` **trên runner** (repo không cần commit bump), nên
+`build.json` và wasm mang đúng số của tag.
 
-### Deploy từ laptop
+Worker cache: manifest `latest` 60 s (release mới tới người chơi trong khoảng đó), manifest
+theo tag và mọi asset thì vĩnh viễn, vì tag không bao giờ bị ghi đè. Khi GitHub lỗi, Worker
+vẫn phục vụ manifest đã cache; release không có `index.html`/`game.wasm` trong manifest bị
+coi là không hợp lệ (502) chứ không trả trang nửa vời.
+
+### Deploy Worker (một lần, và chỉ khi `worker.js` đổi)
 
 Một lần: đăng nhập Wrangler (lưu ở `~/.config/.wrangler`) và cài dependency web.
 Script tự chạy `npm ci` nếu thiếu `web/node_modules`, và không đụng tới Rust. Worker ghim
@@ -180,14 +179,14 @@ Script tự chạy `npm ci` nếu thiếu `web/node_modules`, và không đụng
 
 ```bash
 cd web && npm ci && npx wrangler login
-./scripts/deploy.sh               # release mới nhất
-./scripts/deploy.sh v0.3.0        # deploy đúng version (rollback)
-./scripts/deploy.sh --dry-run     # tải + kiểm tra, không publish
+./scripts/deploy.sh            # kiểm manifest release mới nhất, deploy Worker
+./scripts/deploy.sh --dry-run  # kiểm + in bundle, không publish
 ```
 
-Rollback là deploy lại release `vX.Y.Z` cũ; asset của mỗi version giữ nguyên cho tới khi
-chính version đó được build lại. Rollback được từ `v0.2.0` trở đi: `v0.1.0` chỉ có binary
-native, không có `web-dist.tar.gz`.
+Rollback không cần deploy: mở `?v=v0.2.0` (hoặc bất kỳ URL con nào) để ghim về version cũ,
+`?v=` trên `/` cũng ghim session đó. Chỉ các release sau khi gateway lên mới có
+`manifest.json`; release cũ hơn (đến `v0.3.0`) vẫn nằm trong GitHub nhưng không phục vụ
+được qua Worker.
 
 Kiểm tra Cloudflare (Worker, cache, log) thì dùng `cf` CLI — đã đăng nhập sẵn, không cần
 Wrangler login. Wrangler chỉ dùng cho đúng một việc: `wrangler deploy` trong
@@ -197,11 +196,10 @@ Cloudflare không được tự build khi push Git: tắt **Workers Builds** cho
 `the-last-harvest` (Settings → Builds → disconnect Git) và xoá Deploy Hook nếu còn. Không
 cần secret `CF_DEPLOY_HOOK_URL` hay `CLOUDFLARE_*` trong GitHub.
 
-Mỗi version trên `main` sinh một release SemVer `v<version>`; asset của release đó được
-thay cho tới khi version tăng. Dọn định kỳ: `gh release list` rồi `gh release delete <tag>`
-— nhưng giữ lại các version muốn dùng để rollback.
+Release cũ giữ nguyên và đó là dữ liệu rollback — đừng xoá trừ khi chắc không cần quay lại.
 
-Vỏ Vite (không dùng Trunk) để Cloudflare Worker chỉ phải phục vụ file tĩnh. `crates/game`
+Vỏ Vite (không dùng Trunk): `dist` được đóng gói vào release, Worker chỉ đọc manifest
+rồi stream file về. `crates/game`
 bật thêm feature `webgl2` + `web`; web chạy trên WebGL2 nên không cần SharedArrayBuffer,
 `multi_threaded` tự tắt trên wasm. Pointer lock chỉ được cấp sau click đầu tiên, kéo chuột
 vẫn xoay được khi chưa khoá. Chi tiết trong
@@ -214,7 +212,7 @@ crates/procedural   harvest-engine: noise, palette, texture, sprite, corruption 
 crates/game         Bevy app: flow chương, objectives, content, HUD bitmap, audio bridge
 crates/game/assets  shaders/rift.wesl (WESL, biên dịch lúc chạy) — asset duy nhất
 tools/asset_lab     render texture ra PNG để soi bằng mắt
-web/src             index.html, main.js, audio.js, worker.js (stream wasm từ release)
+web/src             index.html, main.js, audio.js, worker.js (gateway phục vụ release)
 docs/  gdd/         kiến trúc / canon cốt truyện
 ```
 

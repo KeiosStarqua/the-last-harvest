@@ -35,6 +35,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The next version comes from the commits since the last release tag.
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -55,6 +58,26 @@ jobs:
           cargo install wasm-bindgen-cli --version "$version" --locked
       - run: npm ci
         working-directory: web
+      # Version is derived, not typed: the tag names an immutable release, so a
+      # published version can never be rebuilt in place.
+      - name: Resolve version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          base=$(awk -F'"' '/^\[workspace.package\]/{f=1} f && /^version =/{print $2; exit}' Cargo.toml)
+          last=$(gh release list --limit 1 --json tagName -q '.[0].tagName // ""')
+          if [ -n "$last" ]; then
+            commits=$(git log --format=%s "$last..HEAD")
+          else
+            commits=$(git log --format=%s)
+          fi
+          version=$(printf '%s\n' "$commits" | ./scripts/next-version.sh "$last" "$base")
+          sed -i "s/^version = \"$base\"/version = \"$version\"/" Cargo.toml
+          # Keep Cargo.lock in step with the new workspace version.
+          cargo metadata --no-deps --format-version 1 >/dev/null
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "release v$version (last: ${last:-none})"
       - run: npm run build
         working-directory: web
       # This used to be a hard 25 MiB test because the wasm shipped inside the
@@ -71,15 +94,6 @@ jobs:
             echo "the wasm is served by the Worker, not deployed as an asset" >&2
             exit 1
           fi
-      # Release tags are the game version (`v0.2.0`), so the number lives in
-      # Cargo.toml and a release is a deliberate milestone, not a commit hash.
-      - name: Resolve version
-        id: version
-        run: |
-          version=$(cargo metadata --no-deps --format-version 1 |
-            jq -r '.packages[] | select(.name == "the_last_harvest") | .version')
-          echo "value=$version" >> "$GITHUB_OUTPUT"
-          echo "release v$version"
       # The page reads this at boot. The tag names the release, the sha keys the
       # Worker's cache: a rebuilt tag must not serve the previous wasm.
       - name: Write build.json
@@ -91,20 +105,40 @@ jobs:
             '{tag: $tag, sha: $sha, wasm: ("/game.wasm?tag=" + $tag + "&sha=" + $sha)}' \
             > dist/build.json
           cat dist/build.json
-      # The deployable directory travels as a release asset; scripts/deploy.sh
-      # unpacks and publishes it from a laptop with Wrangler.
-      - name: Package dist
-        working-directory: web
-        run: tar -czf "$RUNNER_TEMP/web-dist.tar.gz" -C dist .
+      # The Worker is a gateway: it serves the whole build (html, js glue, wasm)
+      # from the release the manifest names, so the manifest and one flat asset
+      # per file are all a deployed Worker needs.
       - name: Publish release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="v${{ steps.version.outputs.value }}"
-          # Same version, newer build: the assets are replaced, the tag is not.
-          gh release view "$tag" >/dev/null 2>&1 ||
-            gh release create "$tag" --title "$tag" --notes "Browser build of v${{ steps.version.outputs.value }} ($GITHUB_SHA)."
-          gh release upload "$tag" "$RUNNER_TEMP/web-dist.tar.gz" web/pkg/the_last_harvest_bg.wasm --clobber
-          echo "dist: https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/web-dist.tar.gz"
-          echo "wasm: https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/the_last_harvest_bg.wasm"
+          # A draft left by an interrupted run is not published, so it can go.
+          if [ "$(gh release view "$tag" --json isDraft -q .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$tag" --yes --cleanup-tag
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag already exists; releases are immutable, bump the version" >&2
+            exit 1
+          fi
+
+          cp web/pkg/the_last_harvest_bg.wasm web/dist/game.wasm
+          ./scripts/release-manifest.sh "$tag" "$GITHUB_SHA" web/dist
+          jq -e '.assets["/index.html"] and .assets["/game.wasm"]' web/dist/manifest.json >/dev/null
+
+          # Upload under the manifest's flat names before the release goes live,
+          # so a player never sees a release with half its files.
+          rel="$RUNNER_TEMP/rel"
+          rm -rf "$rel" && mkdir -p "$rel"
+          jq -r '.assets | to_entries[] | "\(.key)\t\(.value.asset)"' web/dist/manifest.json |
+            while IFS=$'\t' read -r path name; do
+              cp "web/dist$path" "$rel/$name"
+            done
+          cp web/dist/manifest.json "$rel/manifest.json"
+
+          gh release create "$tag" --draft --title "$tag" \
+            --notes "Browser build of $tag ($GITHUB_SHA)."
+          gh release upload "$tag" "$rel"/*
+          gh release edit "$tag" --draft=false --latest
+          echo "served by the Worker within a minute: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/manifest.json"
