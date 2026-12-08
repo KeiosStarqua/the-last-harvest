@@ -10,8 +10,9 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
-/// Travel in canvas pixels that means full speed.
-const STICK_RADIUS: f32 = 110.0;
+/// Travel in screen pixels that means full speed. A thumb barely leaves the
+/// corner, so this stays under a comfortable drag.
+const STICK_RADIUS: f32 = 64.0;
 
 /// One of the faint rings drawn on a touchscreen.
 #[derive(Component)]
@@ -30,8 +31,8 @@ const PAD_Y: f32 = 96.0;
 const STICK_DIAMETER: f32 = 124.0;
 const PAD_DIAMETER: f32 = 96.0;
 const KNOB_DIAMETER: f32 = 44.0;
-/// How far the knob can slide off centre, in screen pixels.
-const KNOB_TRAVEL: f32 = 38.0;
+/// How far the knob can slide off centre, in screen pixels, at full speed.
+const KNOB_TRAVEL: f32 = 26.0;
 
 /// Edge length of the generated ring texture.
 const RING: u32 = 32;
