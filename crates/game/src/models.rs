@@ -131,7 +131,7 @@ impl ModelMats {
         materials: &mut Assets<StandardMaterial>,
         wood: &Handle<StandardMaterial>,
         stone: &Handle<StandardMaterial>,
-        glow: &[Handle<StandardMaterial>; 4],
+        glow: [Handle<StandardMaterial>; 4],
     ) -> Self {
         Self {
             paper: solid(materials, [0.86, 0.81, 0.66], 0.95, 0.0),
@@ -146,7 +146,7 @@ impl ModelMats {
             iron: solid(materials, [0.16, 0.16, 0.18], 0.5, 0.7),
             wood: wood.clone(),
             stone: stone.clone(),
-            glow: glow.clone(),
+            glow,
         }
     }
 
@@ -406,8 +406,7 @@ fn stove_recipe() -> Vec<Part> {
             .at(Vec3::new(0.0, 0.12, 0.0)),
         Part::new(Prim::Torus, Mat::Iron)
             .sized(Vec3::splat(0.22))
-            .at(Vec3::new(0.0, 0.24, 0.0))
-            .turned(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            .at(Vec3::new(0.0, 0.24, 0.0)),
         Part::new(Prim::Cylinder, Mat::Glow(1))
             .sized(Vec3::new(0.28, 0.01, 0.28))
             .at(Vec3::new(0.0, -0.02, 0.0)),
@@ -425,8 +424,7 @@ fn hatch_recipe() -> Vec<Part> {
             .at(Vec3::new(0.0, 0.04, 0.22)),
         Part::new(Prim::Torus, Mat::Iron)
             .sized(Vec3::splat(0.12))
-            .at(Vec3::new(0.28, 0.06, 0.0))
-            .turned(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            .at(Vec3::new(0.28, 0.06, 0.0)),
     ]
 }
 
@@ -498,7 +496,7 @@ pub fn pulse_glow(
         let Some(mut material) = materials.get_mut(handle) else {
             continue;
         };
-        let base = glow.base[i];
+        let base = &glow.base[i];
         let breath = 0.82 + 0.18 * (t * 1.7 + i as f32 * 0.9).sin();
         material.emissive = LinearRgba::rgb(
             base.red * breath,

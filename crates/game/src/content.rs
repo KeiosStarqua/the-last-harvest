@@ -121,7 +121,7 @@ pub fn build_architecture(
 /// Every chapter object, spawned once and shown by `apply`.
 pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
-    let models = models::Meshes::new(&mut *meshes);
+    let model_meshes = models::Meshes::new(&mut *meshes);
     // Shared by the chapter-six pickups and their corner lights.
     let roots = [
         (Item::RootA, Vec3::new(19.2, 0.6, -17.0)),
@@ -131,7 +131,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     // 1. Homecoming.
     spawn_pickup(
         commands,
-        &models,
+        &model_meshes,
         mats,
         Chapter::One,
         Item::Letter,
@@ -141,7 +141,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     // 2. The good years.
     spawn_pickup(
         commands,
-        &models,
+        &model_meshes,
         mats,
         Chapter::Two,
         Item::Kite,
@@ -150,7 +150,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     );
     spawn_pickup(
         commands,
-        &models,
+        &model_meshes,
         mats,
         Chapter::Two,
         Item::Pie,
@@ -159,7 +159,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     );
     spawn_pickup(
         commands,
-        &models,
+        &model_meshes,
         mats,
         Chapter::Two,
         Item::Drawing,
@@ -172,7 +172,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
         (Item::DollB, Vec3::new(-12.0, 0.9, 25.0)),
         (Item::DollC, Vec3::new(13.0, 0.9, 21.0)),
     ] {
-        spawn_pickup(commands, &models, mats, Chapter::Three, item, pos, true);
+        spawn_pickup(commands, &model_meshes, mats, Chapter::Three, item, pos, true);
     }
     // 4. The animal room.
     for (item, pos) in [
@@ -180,11 +180,11 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
         (Item::TapeB, Vec3::new(5.0, 1.1, 2.0)),
         (Item::TapeC, Vec3::new(5.0, 1.1, 4.0)),
     ] {
-        spawn_pickup(commands, &models, mats, Chapter::Four, item, pos, true);
+        spawn_pickup(commands, &model_meshes, mats, Chapter::Four, item, pos, true);
     }
     spawn_pickup(
         commands,
-        &models,
+        &model_meshes,
         mats,
         Chapter::Four,
         Item::Key,
@@ -194,7 +194,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     // 5. Mother's voice.
     spawn_pickup(
         commands,
-        &models,
+        &model_meshes,
         mats,
         Chapter::Five,
         Item::Locket,
@@ -215,7 +215,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     }
     // 6. The harvest.
     for (item, pos) in roots {
-        spawn_pickup(commands, &models, mats, Chapter::Six, item, pos, true);
+        spawn_pickup(commands, &model_meshes, mats, Chapter::Six, item, pos, true);
     }
 
     // Chapter 5's stove and hatch are verbs, not pickups. Their models sit on
@@ -235,7 +235,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
             },
         ))
         .id();
-    models::spawn_stove(commands, stove, &models, &mats.items);
+    models::spawn_stove(commands, stove, &model_meshes, &mats.items);
     let hatch = commands
         .spawn((
             Transform::from_translation(Vec3::new(0.0, 0.08, 21.5)),
@@ -251,7 +251,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
             },
         ))
         .id();
-    models::spawn_hatch(commands, hatch, &models, &mats.items);
+    models::spawn_hatch(commands, hatch, &model_meshes, &mats.items);
 
     // The hidden fourth figure: only in chapter six, only if the player looked
     // at the child's drawing. It is also the key to the secret ending.
@@ -271,7 +271,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
             },
         ))
         .id();
-    models::spawn_model(commands, secret, Item::Secret, &models, &mats.items);
+    models::spawn_model(commands, secret, Item::Secret, &model_meshes, &mats.items);
 
     // 7. Three ways out. The fourth-figure altar only exists after the secret.
     for (ending, pos, requires) in [
@@ -298,7 +298,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
                 },
             ))
             .id();
-        models::spawn_altar(commands, altar, ending, &models, &mats.items);
+        models::spawn_altar(commands, altar, ending, &model_meshes, &mats.items);
     }
 
     // The stall door. Closed in every chapter, locked only in chapter four.

@@ -486,8 +486,12 @@ pub fn setup_scene(
         [0.65, 0.45, 0.9],
         [0.95, 0.25, 0.25],
     ];
-    let glow: [Handle<StandardMaterial>; 4] =
-        std::array::from_fn(|i| glow_material(&mut materials, glow_rgb[i]));
+    let glow: [Handle<StandardMaterial>; 4] = [
+        glow_material(&mut materials, glow_rgb[0]),
+        glow_material(&mut materials, glow_rgb[1]),
+        glow_material(&mut materials, glow_rgb[2]),
+        glow_material(&mut materials, glow_rgb[3]),
+    ];
     let glow_base = glow_rgb.map(|rgb| LinearRgba::rgb(rgb[0] * 1.6, rgb[1] * 1.6, rgb[2] * 1.6));
     commands.insert_resource(GlowMats {
         handles: glow.clone(),
@@ -496,7 +500,7 @@ pub fn setup_scene(
     let content_mats = content::Mats {
         wood: wood.clone(),
         stone: stone.clone(),
-        items: models::ModelMats::new(&mut materials, &wood, &stone, &glow),
+        items: models::ModelMats::new(&mut materials, &wood, &stone, glow.clone()),
     };
     content::build_architecture(&mut commands, &mut meshes, &mut colliders, &content_mats);
     content::build(&mut commands, &mut meshes, &content_mats);

@@ -77,6 +77,25 @@ vẽ sau ảnh nên vẫn sắc nét.
 - Đèn rim lạnh chỉ bật trong lúc bóng người xuất hiện, để silhouette đen đứng trước tường
   sáng.
 
+## Vật thể tương tác và hoạt ảnh
+
+`models.rs` dựng mọi thứ bấm được từ năm mesh đơn vị (hộp, trụ, nón, cầu, vành) và các
+material màu, nên vẫn không có model file nào trong repo. Công thức là dữ liệu thuần
+(`Part`: primitive + scale/offset/rotation + material); `spawn_*` chỉ gắn các mảnh làm
+con của prop, nên `Prop` vẫn giữ quyền `Visibility` và `content::apply` không phải biết
+đến model.
+
+- **Nhặt được**: thư, diều, bánh, bức vẽ, ba búp bê ngô, ba băng cối, chìa, mề đay, ba
+  rễ, bức vẽ thứ tư. Vật rời có `Hover` (nhấp nhô ±3 cm, xoay chậm); bức vẽ trên tường
+  đứng yên.
+- **Bàn thờ, bếp, nắp hầm**: model riêng. Phần phát sáng dùng chung bốn material `Glow`;
+  `models::pulse_glow` thở chúng theo thời gian nên bàn thờ không còn là khối tĩnh.
+- **Gió**: `world::sway_corn` nghiêng từng cây ngô quanh hướng đã lưu (`CornStalk::yaw`).
+  Một sóng chậm lan chéo cánh đồng cộng một gợn nhanh, nên cả ruộng không đung đưa cùng
+  nhịp.
+- **Harvester**: nhấp nhô theo quãng đường đã đi (`Stalker::travelled`); cửa vẫn quay
+  như cũ.
+
 ## Chương, mục tiêu, nội dung
 
 Ba file, ba trách nhiệm:
@@ -255,6 +274,8 @@ wasm mỗi build, rồi publish từng file thành release asset (`/` trong path
 | Bảy chương có mục tiêu và cổng | xong, có test |
 | Một hình học dùng chung, bốn bề mặt ký ức theo chương | xong, có test |
 | Vật phẩm + túi đồ bitmask | xong, có test |
+| Mô hình vật phẩm từ mesh nguyên thuỷ (không model file) | xong, có test |
+| Hoạt ảnh idle: nhấp nhô, xoay, glow thở, ngô lay, bước Harvester | xong, có test |
 | Ba kết thúc, kết thúc ẩn cần DRAWING IV | xong, có test |
 | Save TLH1 native + localStorage, autosave | xong, có test |
 | HUD font bitmap 3x5, title/ending screen | xong, có test |
@@ -291,6 +312,9 @@ wasm mỗi build, rồi publish từng file thành release asset (`/` trong path
   có trong container này nên feature list được chọn tay trong `crates/game/Cargo.toml`.
   `bevy_text` cũng không bật: HUD tự vẽ font.
 - Sprite 2D phóng to cần `ScalingMode::Fixed`, nếu không ảnh bị letterbox.
+- Prop cha không có `Mesh3d` phải spawn kèm `Visibility` tường minh; `content::apply` và
+  `interact::sense` query component đó nên thiếu nó là prop vô hình với gameplay. Model
+  gắn làm con để visibility của cha được kế thừa.
 - Entity spawn với `Visibility::Hidden` rồi bật lại bằng tay rất dễ sai; thay vào đó
   park nó ngoài thế giới (y = -50) và chỉ di chuyển. Cùng quy ước cho Harvester, Watcher,
   apparition và vết nứt khi chương không có.
