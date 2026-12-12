@@ -25,6 +25,12 @@ const cache = caches.default;
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
+    // The workers.dev address is legacy; keep bookmarks and links on the canonical host.
+    if (url.hostname === "the-last-harvest.khoi0941.workers.dev") {
+      url.hostname = "the-last-harvest.taquangkhoi.com";
+      url.protocol = "https:";
+      return Response.redirect(url.toString(), 301);
+    }
     // A HEAD from a monitor must not fetch (and cache) the 20 MB body.
     if (req.method !== "GET")
       return text("method not allowed\n", 405, { allow: "GET" });
@@ -53,10 +59,24 @@ export default {
     if (entrypoint) {
       res.headers.set("cache-control", "no-store");
       res.headers.append("set-cookie", `${COOKIE}=${m.version}; Path=/; SameSite=Lax`);
+      return versioned(res, m.version);
     }
     return res;
   },
 };
+
+// A release tag in the corner, so a player can see which build they got. It is
+// injected here, not baked into the page, so every published release shows it.
+// The tag is already checked by TAG, so it is safe in the markup.
+async function versioned(res, version) {
+  const html = (await res.text()).replace(
+    "</body>",
+    `<div style="position:fixed;right:.7rem;bottom:.5rem;z-index:2;font:10px/1 ui-monospace,monospace;letter-spacing:.12em;color:#5d5649;pointer-events:none">${version}</div></body>`,
+  );
+  const headers = new Headers(res.headers);
+  headers.delete("content-length");
+  return new Response(html, { status: res.status, headers });
+}
 
 async function wasm(url, ctx) {
   const tag = url.searchParams.get("tag") ?? "";

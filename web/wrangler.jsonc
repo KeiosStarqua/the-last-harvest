@@ -5,5 +5,11 @@
   "compatibility_date": "2026-12-07",
   // No assets binding: the Worker serves the whole game from the release
   // manifest, so nothing static is uploaded with the Worker.
-  "main": "src/worker.js"
+  "main": "src/worker.js",
+  // Keep the legacy URL alive so the Worker can redirect it to the custom domain.
+  "workers_dev": true,
+  "preview_urls": true,
+  "routes": [
+    { "pattern": "the-last-harvest.taquangkhoi.com", "custom_domain": true }
+  ]
 }

@@ -5,4 +5,5 @@ web/node_modules
 web/pkg
 web/dist
 web/.wrangler
+.cloudflare/
 /dist
