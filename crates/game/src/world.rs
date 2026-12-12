@@ -19,6 +19,7 @@ use crate::game::Game;
 use crate::house::{Colliders, HouseMaterials};
 use crate::interact::{Act, Interactable};
 use crate::memory::{FarmMemory, MemoryKind};
+use crate::models;
 use crate::rift::RiftMaterial;
 use crate::{MemoryState, Player, RENDER, WINDOW};
 
@@ -26,10 +27,12 @@ use crate::{MemoryState, Player, RENDER, WINDOW};
 #[derive(Component)]
 pub struct Harvester;
 
-/// One stalk of corn: `rank` decides which memories still hold it.
+/// One stalk of corn: `rank` decides which memories still hold it, `yaw` is the
+/// facing it keeps while the wind leans it.
 #[derive(Component)]
 pub struct CornStalk {
     pub rank: f32,
+    pub yaw: f32,
 }
 
 /// The Harvester as the farm remembers him: stands closer every crossing.
@@ -72,6 +75,14 @@ pub struct Bulb {
 pub struct WorldMaterials {
     standard: Vec<(TextureKind, Handle<StandardMaterial>)>,
     rift: Handle<RiftMaterial>,
+}
+
+/// The four emissive prop materials. `models::pulse_glow` breathes them so the
+/// stove and the altars stay alive without each prop owning a material copy.
+#[derive(Resource)]
+pub struct GlowMats {
+    pub handles: [Handle<StandardMaterial>; 4],
+    pub base: [LinearRgba; 4],
 }
 
 /// The low-resolution frame. Its height follows the window's aspect, so a phone
@@ -469,17 +480,23 @@ pub fn setup_scene(
 
     // Chapter-only architecture, pickups and altars. Built once; `content`
     // flips visibility and moves the rift.
-    let glow = [
-        glow_material(&mut materials, [0.9, 0.45, 0.2]),
-        glow_material(&mut materials, [0.95, 0.8, 0.4]),
-        glow_material(&mut materials, [0.65, 0.45, 0.9]),
-        glow_material(&mut materials, [0.95, 0.25, 0.25]),
+    let glow_rgb = [
+        [0.9, 0.45, 0.2],
+        [0.95, 0.8, 0.4],
+        [0.65, 0.45, 0.9],
+        [0.95, 0.25, 0.25],
     ];
+    let glow: [Handle<StandardMaterial>; 4] =
+        std::array::from_fn(|i| glow_material(&mut materials, glow_rgb[i]));
+    let glow_base = glow_rgb.map(|rgb| LinearRgba::rgb(rgb[0] * 1.6, rgb[1] * 1.6, rgb[2] * 1.6));
+    commands.insert_resource(GlowMats {
+        handles: glow.clone(),
+        base: glow_base,
+    });
     let content_mats = content::Mats {
         wood: wood.clone(),
         stone: stone.clone(),
-        paper: photo,
-        glow,
+        items: models::ModelMats::new(&mut materials, &wood, &stone, &glow),
     };
     content::build_architecture(&mut commands, &mut meshes, &mut colliders, &content_mats);
     content::build(&mut commands, &mut meshes, &content_mats);
@@ -515,13 +532,17 @@ pub fn setup_scene(
             if x.abs() < 1.8 && z > 0.0 {
                 continue;
             }
+            let yaw = rng.f32() * std::f32::consts::TAU;
             commands.spawn((
                 Mesh3d(quad.clone()),
                 MeshMaterial3d(corn.clone()),
                 Transform::from_xyz(x, 1.2, z)
-                    .with_rotation(Quat::from_rotation_y(rng.f32() * std::f32::consts::TAU)),
+                    .with_rotation(Quat::from_rotation_y(yaw)),
                 NotShadowCaster,
-                CornStalk { rank: rng.f32() },
+                CornStalk {
+                    rank: rng.f32(),
+                    yaw,
+                },
             ));
         }
     }
@@ -648,5 +669,39 @@ pub fn rebuild(
     }
     if let Some(mut rift) = rift_materials.get_mut(&world.rift) {
         rift.params = Vec4::new(state.seed as f32, state.corruption(), 1.0, 0.0);
+    }
+}
+
+/// Wind through the field: a slow wave that travels diagonally, plus a faster
+/// ripple so the stalks never move in lockstep.
+pub fn wind(t: f32, at: Vec3) -> f32 {
+    (t * 0.9 + at.x * 0.19 + at.z * 0.13).sin() * 0.05
+        + (t * 2.2 + at.x * 0.5 - at.z * 0.31).sin() * 0.015
+}
+
+/// Lean every stalk around its stored facing. The quads are two metres tall,
+/// so a few degrees reads as movement without pulling their roots out of the
+/// ground.
+pub fn sway_corn(time: Res<Time>, mut corn: Query<(&mut Transform, &CornStalk)>) {
+    let t = time.elapsed_secs();
+    for (mut transform, stalk) in &mut corn {
+        let lean = wind(t, transform.translation);
+        transform.rotation = Quat::from_rotation_y(stalk.yaw)
+            * Quat::from_rotation_z(lean)
+            * Quat::from_rotation_x(lean * 0.35);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corn_sway_stays_subtle() {
+        for i in 0..2000 {
+            let t = i as f32 * 0.05;
+            let at = Vec3::new((i % 37) as f32 * 1.2, 1.2, (i % 53) as f32 * 1.2);
+            assert!(wind(t, at).abs() <= 0.07);
+        }
     }
 }

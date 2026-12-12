@@ -10,14 +10,14 @@ use crate::game::{Chapter, Ending, Game};
 use crate::house::{Colliders, Door, DoorKind};
 use crate::interact::{Act, Interactable};
 use crate::items::{Inventory, Item};
+use crate::models::{self, ModelMats};
 use crate::objectives::{Flag, Progress};
 use crate::world::{RiftVisual, spawn_wall};
 
 pub struct Mats {
     pub wood: Handle<StandardMaterial>,
     pub stone: Handle<StandardMaterial>,
-    pub paper: Handle<StandardMaterial>,
-    pub glow: [Handle<StandardMaterial>; 4],
+    pub items: ModelMats,
 }
 
 #[derive(Component)]
@@ -121,6 +121,7 @@ pub fn build_architecture(
 /// Every chapter object, spawned once and shown by `apply`.
 pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    let models = models::Meshes::new(&mut *meshes);
     // Shared by the chapter-six pickups and their corner lights.
     let roots = [
         (Item::RootA, Vec3::new(19.2, 0.6, -17.0)),
@@ -130,44 +131,40 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     // 1. Homecoming.
     spawn_pickup(
         commands,
-        &cube,
+        &models,
         mats,
         Chapter::One,
         Item::Letter,
         Vec3::new(0.8, 1.0, 9.2),
-        Vec3::splat(0.4),
-        1,
+        true,
     );
     // 2. The good years.
     spawn_pickup(
         commands,
-        &cube,
+        &models,
         mats,
         Chapter::Two,
         Item::Kite,
         Vec3::new(4.4, 0.9, 10.2),
-        Vec3::new(0.5, 0.6, 0.5),
-        0,
+        true,
     );
     spawn_pickup(
         commands,
-        &cube,
+        &models,
         mats,
         Chapter::Two,
         Item::Pie,
         Vec3::new(-2.4, 0.6, 20.2),
-        Vec3::splat(0.45),
-        1,
+        true,
     );
     spawn_pickup(
         commands,
-        &cube,
+        &models,
         mats,
         Chapter::Two,
         Item::Drawing,
         Vec3::new(2.6, 1.05, 19.6),
-        Vec3::new(0.5, 0.6, 0.05),
-        2,
+        true,
     );
     // 3. The empty field.
     for (item, pos) in [
@@ -175,16 +172,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
         (Item::DollB, Vec3::new(-12.0, 0.9, 25.0)),
         (Item::DollC, Vec3::new(13.0, 0.9, 21.0)),
     ] {
-        spawn_pickup(
-            commands,
-            &cube,
-            mats,
-            Chapter::Three,
-            item,
-            pos,
-            Vec3::new(0.35, 0.9, 0.35),
-            2,
-        );
+        spawn_pickup(commands, &models, mats, Chapter::Three, item, pos, true);
     }
     // 4. The animal room.
     for (item, pos) in [
@@ -192,37 +180,26 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
         (Item::TapeB, Vec3::new(5.0, 1.1, 2.0)),
         (Item::TapeC, Vec3::new(5.0, 1.1, 4.0)),
     ] {
-        spawn_pickup(
-            commands,
-            &cube,
-            mats,
-            Chapter::Four,
-            item,
-            pos,
-            Vec3::new(0.4, 0.25, 0.3),
-            2,
-        );
+        spawn_pickup(commands, &models, mats, Chapter::Four, item, pos, true);
     }
     spawn_pickup(
         commands,
-        &cube,
+        &models,
         mats,
         Chapter::Four,
         Item::Key,
         Vec3::new(-4.8, 0.6, 2.0),
-        Vec3::splat(0.25),
-        0,
+        true,
     );
     // 5. Mother's voice.
     spawn_pickup(
         commands,
-        &cube,
+        &models,
         mats,
         Chapter::Five,
         Item::Locket,
         Vec3::new(3.2, 0.9, 19.6),
-        Vec3::splat(0.3),
-        1,
+        true,
     );
     // A dim rose light marks each root in the dark cellar.
     for (_, pos) in roots {
@@ -238,94 +215,90 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     }
     // 6. The harvest.
     for (item, pos) in roots {
-        spawn_pickup(
-            commands,
-            &cube,
-            mats,
-            Chapter::Six,
-            item,
-            pos,
-            Vec3::new(0.4, 1.2, 0.4),
-            2,
-        );
+        spawn_pickup(commands, &models, mats, Chapter::Six, item, pos, true);
     }
 
-    // Chapter 5's stove and hatch are verbs, not pickups.
-    for (chapter, act, pos, scale, mat) in [
-        (
-            Chapter::Five,
-            Act::Stove,
-            Vec3::new(-3.8, 1.35, 20.4),
-            Vec3::splat(0.4),
-            1,
-        ),
-        (
-            Chapter::Five,
-            Act::Hatch,
-            Vec3::new(0.0, 0.25, 21.5),
-            Vec3::new(1.0, 0.1, 1.0),
-            0,
-        ),
-    ] {
-        commands.spawn((
-            Mesh3d(cube.clone()),
-            MeshMaterial3d(mats.glow[mat].clone()),
-            Transform::from_translation(pos).with_scale(scale),
+    // Chapter 5's stove and hatch are verbs, not pickups. Their models sit on
+    // the house stove's top plate and in the floor.
+    let stove = commands
+        .spawn((
+            Transform::from_translation(Vec3::new(-3.8, 1.24, 20.4)),
+            Visibility::Inherited,
             Prop {
-                chapter,
+                chapter: Chapter::Five,
                 item: None,
                 requires: None,
             },
             Interactable {
-                act,
-                chapter: Some(chapter),
+                act: Act::Stove,
+                chapter: Some(Chapter::Five),
             },
-        ));
-    }
+        ))
+        .id();
+    models::spawn_stove(commands, stove, &models, &mats.items);
+    let hatch = commands
+        .spawn((
+            Transform::from_translation(Vec3::new(0.0, 0.08, 21.5)),
+            Visibility::Inherited,
+            Prop {
+                chapter: Chapter::Five,
+                item: None,
+                requires: None,
+            },
+            Interactable {
+                act: Act::Hatch,
+                chapter: Some(Chapter::Five),
+            },
+        ))
+        .id();
+    models::spawn_hatch(commands, hatch, &models, &mats.items);
 
     // The hidden fourth figure: only in chapter six, only if the player looked
     // at the child's drawing. It is also the key to the secret ending.
-    commands.spawn((
-        Mesh3d(meshes.add(Rectangle::new(0.8, 0.6))),
-        MeshMaterial3d(mats.paper.clone()),
-        Transform::from_xyz(18.12, 1.7, -14.0)
-            .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),
-        Prop {
-            chapter: Chapter::Six,
-            item: Some(Item::Secret),
-            requires: None,
-        },
-        Interactable {
-            act: Act::Pick(Item::Secret),
-            chapter: Some(Chapter::Six),
-        },
-    ));
-
-    // 7. Three ways out. The fourth-figure altar only exists after the secret.
-    for (ending, pos, requires, mat) in [
-        (Ending::True, Vec3::new(-3.0, 0.8, -5.2), None, 3),
-        (Ending::Bad, Vec3::new(3.0, 0.8, -5.2), None, 1),
-        (
-            Ending::Secret,
-            Vec3::new(0.0, 0.8, -5.4),
-            Some(Flag::Secret),
-            2,
-        ),
-    ] {
-        commands.spawn((
-            Mesh3d(cube.clone()),
-            MeshMaterial3d(mats.glow[mat].clone()),
-            Transform::from_translation(pos).with_scale(Vec3::new(0.7, 1.1, 0.7)),
+    let secret = commands
+        .spawn((
+            Transform::from_xyz(18.12, 1.7, -14.0)
+                .with_rotation(Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)),
+            Visibility::Inherited,
             Prop {
-                chapter: Chapter::Seven,
-                item: None,
-                requires,
+                chapter: Chapter::Six,
+                item: Some(Item::Secret),
+                requires: None,
             },
             Interactable {
-                act: Act::Altar(ending),
-                chapter: Some(Chapter::Seven),
+                act: Act::Pick(Item::Secret),
+                chapter: Some(Chapter::Six),
             },
-        ));
+        ))
+        .id();
+    models::spawn_model(commands, secret, Item::Secret, &models, &mats.items);
+
+    // 7. Three ways out. The fourth-figure altar only exists after the secret.
+    for (ending, pos, requires) in [
+        (Ending::True, Vec3::new(-3.0, 0.55, -5.2), None),
+        (Ending::Bad, Vec3::new(3.0, 0.55, -5.2), None),
+        (
+            Ending::Secret,
+            Vec3::new(0.0, 0.55, -5.4),
+            Some(Flag::Secret),
+        ),
+    ] {
+        let altar = commands
+            .spawn((
+                Transform::from_translation(pos),
+                Visibility::Inherited,
+                Prop {
+                    chapter: Chapter::Seven,
+                    item: None,
+                    requires,
+                },
+                Interactable {
+                    act: Act::Altar(ending),
+                    chapter: Some(Chapter::Seven),
+                },
+            ))
+            .id();
+        models::spawn_altar(commands, altar, ending, &models, &mats.items);
     }
 
     // The stall door. Closed in every chapter, locked only in chapter four.
@@ -360,31 +333,39 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, mats: &Mats) {
     commands.entity(pivot).add_child(slab);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn spawn_pickup(
     commands: &mut Commands,
-    cube: &Handle<Mesh>,
+    meshes: &models::Meshes,
     mats: &Mats,
     chapter: Chapter,
     item: Item,
     pos: Vec3,
-    scale: Vec3,
-    mat: usize,
+    hover: bool,
 ) {
-    commands.spawn((
-        Mesh3d(cube.clone()),
-        MeshMaterial3d(mats.glow[mat].clone()),
-        Transform::from_translation(pos).with_scale(scale),
-        Prop {
-            chapter,
-            item: Some(item),
-            requires: None,
-        },
-        Interactable {
-            act: Act::Pick(item),
-            chapter: Some(chapter),
-        },
-    ));
+    let id = {
+        let mut prop = commands.spawn((
+            Transform::from_translation(pos),
+            Visibility::Inherited,
+            Prop {
+                chapter,
+                item: Some(item),
+                requires: None,
+            },
+            Interactable {
+                act: Act::Pick(item),
+                chapter: Some(chapter),
+            },
+        ));
+        if hover {
+            prop.insert(models::Hover {
+                base: pos,
+                base_rot: Quat::IDENTITY,
+                phase: item as u8 as f32 * 0.83,
+            });
+        }
+        prop.id()
+    };
+    models::spawn_model(commands, id, item, meshes, &mats.items);
 }
 
 /// Show only the objects this chapter still holds, and move the rift.

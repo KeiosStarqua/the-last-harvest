@@ -223,6 +223,8 @@ pub fn stalk(
 
         stalker.travelled += ground_distance(at, next);
         transform.translation = next;
+        // A walk with weight: the billboard rises and falls with each step.
+        transform.translation.y = BODY_Y + (stalker.travelled * 9.0).sin() * 0.02;
         // Always facing the player: seen from behind the quad is a sliver.
         let to = here - next;
         transform.rotation = Quat::from_rotation_y(to.x.atan2(to.z));

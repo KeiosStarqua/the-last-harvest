@@ -15,6 +15,7 @@ pub mod hud;
 pub mod interact;
 pub mod items;
 pub mod memory;
+pub mod models;
 pub mod objectives;
 pub mod rift;
 pub mod save;
@@ -212,6 +213,9 @@ pub fn run() {
                 world::fit_render_target,
                 world::follow_lantern,
                 interact::crosshair,
+                models::hover_items,
+                models::pulse_glow,
+                world::sway_corn,
                 flicker,
                 harvester::stalk,
                 horror::tick,
